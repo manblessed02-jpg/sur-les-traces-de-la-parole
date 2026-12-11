@@ -121,6 +121,7 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
 
     final roll = _engine.rollDice();
+    _sound.playDiceLand();
     setState(() {
       _displayDie1 = roll.die1;
       _displayDie2 = roll.die2;
@@ -249,6 +250,7 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted) return;
 
     final roll = _engine.rollDice();
+    _sound.playDiceLand();
     setState(() {
       _displayDie1 = roll.die1;
       _displayDie2 = roll.die2;
@@ -532,6 +534,90 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  Future<void> _showVolumeDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final pct = (_sound.volume * 100).round();
+          return AlertDialog(
+            backgroundColor: AppTheme.ivoire,
+            title: const Row(
+              children: [
+                Icon(Icons.volume_up, color: AppTheme.vertProfond),
+                SizedBox(width: 8),
+                Text(
+                  'Son et Volume',
+                  style: TextStyle(
+                    color: AppTheme.vertProfond,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Effets sonores'),
+                  value: _sound.soundEnabled,
+                  activeColor: AppTheme.vertProfond,
+                  onChanged: (val) {
+                    setDialogState(() => _sound.soundEnabled = val);
+                    setState(() {});
+                  },
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Volume'),
+                    Text(
+                      '$pct %',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: _sound.volume,
+                  min: 0.0,
+                  max: 1.0,
+                  divisions: 10,
+                  activeColor: AppTheme.vertProfond,
+                  onChanged: (v) {
+                    setDialogState(() {
+                      _sound.setVolume(v);
+                    });
+                    setState(() {});
+                  },
+                ),
+                OutlinedButton.icon(
+                  onPressed: _sound.soundEnabled
+                      ? () async {
+                          await _sound.playDiceRoll();
+                          await Future.delayed(
+                              const Duration(milliseconds: 520));
+                          await _sound.playDiceLand();
+                        }
+                      : null,
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Tester le son'),
+                ),
+              ],
+            ),
+            actions: [
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Fermer'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _showPauseMenu() async {
     setState(() => _isPaused = true);
     final action = await showDialog<String>(
@@ -722,6 +808,15 @@ class _GameScreenState extends State<GameScreen> {
       appBar: AppBar(
         title: const Text('Sur les traces de la Parole'),
         actions: [
+          IconButton(
+            tooltip: 'Réglage du son et volume',
+            icon: Icon(
+              _sound.soundEnabled && _sound.volume > 0
+                  ? Icons.volume_up
+                  : Icons.volume_off,
+            ),
+            onPressed: _showVolumeDialog,
+          ),
           IconButton(
             tooltip: 'Mes domaines & Maîtrise',
             icon: const Icon(Icons.layers),

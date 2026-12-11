@@ -3,7 +3,7 @@ import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
-/// Écran Paramètres (sons, vibrations, objectif de points) — Phase 6.
+/// Écran Paramètres (effets sonores, volume, vibrations, objectif de points).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -17,6 +17,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final volumePct = (_sound.volume * 100).round();
+
     return Scaffold(
       appBar: AppBar(title: const Text('Paramètres')),
       body: ListView(
@@ -26,16 +28,82 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               children: [
                 SwitchListTile(
-                  title: const Text('Sons discrets'),
-                  subtitle: const Text('Lancer de dés, réponses et victoires'),
+                  title: const Text('Effets sonores'),
+                  subtitle: const Text(
+                    'Dés qui roulent et retombent, pas des pions, cartes et victoires',
+                  ),
                   value: _sound.soundEnabled,
                   activeColor: AppTheme.vertProfond,
                   onChanged: (val) => setState(() => _sound.soundEnabled = val),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Volume des sons',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.vertProfond,
+                            ),
+                          ),
+                          Text(
+                            '$volumePct %',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.boisTable,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          const Icon(Icons.volume_mute,
+                              size: 20, color: AppTheme.texteDoux),
+                          Expanded(
+                            child: Slider(
+                              value: _sound.volume,
+                              min: 0.0,
+                              max: 1.0,
+                              divisions: 10,
+                              activeColor: AppTheme.vertProfond,
+                              onChanged: (v) {
+                                setState(() {
+                                  _sound.setVolume(v);
+                                });
+                              },
+                            ),
+                          ),
+                          const Icon(Icons.volume_up,
+                              size: 20, color: AppTheme.vertProfond),
+                        ],
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: OutlinedButton.icon(
+                          onPressed: _sound.soundEnabled
+                              ? () async {
+                                  await _sound.playDiceRoll();
+                                  await Future.delayed(
+                                      const Duration(milliseconds: 520));
+                                  await _sound.playDiceLand();
+                                }
+                              : null,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 18),
+                          label: const Text('Tester le son des dés'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 const Divider(height: 1),
                 SwitchListTile(
                   title: const Text('Vibrations tactiles'),
-                  subtitle: const Text('Retour haptique discret sur mobile'),
+                  subtitle: const Text('Retour haptique sur mobile'),
                   value: _sound.hapticsEnabled,
                   activeColor: AppTheme.vertProfond,
                   onChanged: (val) =>
