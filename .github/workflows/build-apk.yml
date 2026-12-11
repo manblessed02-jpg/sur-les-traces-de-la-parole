@@ -1,0 +1,45 @@
+name: Compiler APK Android (Gratuit)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build_apk:
+    name: Générer l'APK Android
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Installer Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Préparer le projet Android
+        run: |
+          if [ -d "sur_les_traces_de_la_parole" ]; then
+            cd sur_les_traces_de_la_parole
+          fi
+          flutter create . --platforms=android
+          flutter pub get
+          flutter test
+          flutter build apk --release
+
+      - name: Publier le fichier APK téléchargeable
+        uses: actions/upload-artifact@v4
+        with:
+          name: sur-les-traces-de-la-parole-apk
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            sur_les_traces_de_la_parole/build/app/outputs/flutter-apk/app-release.apk
