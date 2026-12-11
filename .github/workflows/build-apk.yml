@@ -31,7 +31,7 @@ jobs:
           if [ -d "sur_les_traces_de_la_parole" ]; then
             cd sur_les_traces_de_la_parole
           fi
-          flutter create . --platforms=android
+          flutter create . --platforms=android && rm -f test/widget_test.dart
           flutter pub get
           flutter test
           flutter build apk --release

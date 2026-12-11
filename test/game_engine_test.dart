@@ -171,7 +171,7 @@ void main() {
         pawn: GamePawn.fromType(PawnType.colombe),
         isAi: true,
         aiDifficulty: AiDifficulty.expert,
-        knowledgePoints: 10,
+        knowledgePoints: 22,
       );
       final human = Player(
         id: 'h1',
