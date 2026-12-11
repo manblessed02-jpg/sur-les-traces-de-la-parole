@@ -198,7 +198,7 @@ void main() {
       for (final p in restored.players) {
         p.knowledgePoints = 25;
       }
-      restored.applySimpleSpecialTile(BoardData.tiles[20]);
+      restored.applySimpleSpecialTile(BoardData.tiles[7]);
       expect(restored.collectiveVictory, true);
       expect(restored.isGameOver, true);
     });
