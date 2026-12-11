@@ -1,7 +1,7 @@
 name: sur_les_traces_de_la_parole
 description: "Sur les traces de la Parole — Jeu de société biblique numérique inspiré du Monopoly."
 publish_to: "none"
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ">=3.2.0 <4.0.0"

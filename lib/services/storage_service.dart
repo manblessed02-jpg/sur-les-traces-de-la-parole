@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import '../models/biblical_card.dart';
 
 class GameHistoryEntry {
@@ -28,10 +31,9 @@ class SymbolicBadge {
   });
 }
 
-/// Service de sauvegarde et de progression locale (Phase 6).
+/// Service de sauvegarde et de progression locale (Phase 6 + reprise de partie).
 /// Conserve l'historique des parties, les cartes découvertes, les versets
-/// mémorisés, les thèmes explorés et des badges symboliques de progression
-/// (sans jamais prétendre mesurer la foi ou la valeur spirituelle).
+/// mémorisés, les thèmes explorés, les badges symboliques et la partie en cours.
 class StorageService {
   StorageService._();
   static final StorageService instance = StorageService._();
@@ -45,6 +47,48 @@ class StorageService {
   int totalCorrectAnswers = 0;
   int totalTerritoriesAcquired = 0;
   int defaultVictoryTarget = 80;
+
+  Map<String, dynamic>? _activeSaveJson;
+
+  File get _saveFile =>
+      File('${Directory.systemTemp.path}/sur_les_traces_parole_save.json');
+
+  void saveActiveGame(Map<String, dynamic> engineJson) {
+    _activeSaveJson = Map<String, dynamic>.from(engineJson);
+    try {
+      _saveFile.writeAsStringSync(jsonEncode(engineJson));
+    } catch (_) {
+      // Fallback silencieux en mémoire si le système de fichiers est restreint.
+    }
+  }
+
+  Map<String, dynamic>? loadActiveGame() {
+    if (_activeSaveJson != null) return _activeSaveJson;
+    try {
+      if (_saveFile.existsSync()) {
+        final raw = _saveFile.readAsStringSync();
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          _activeSaveJson = decoded;
+          return decoded;
+        }
+      }
+    } catch (_) {
+      // Lecture ignorée en cas d'erreur disque.
+    }
+    return null;
+  }
+
+  bool hasSavedGame() => loadActiveGame() != null;
+
+  void clearActiveGame() {
+    _activeSaveJson = null;
+    try {
+      if (_saveFile.existsSync()) {
+        _saveFile.deleteSync();
+      }
+    } catch (_) {}
+  }
 
   void recordCardAnswered({
     required BiblicalCard card,
@@ -70,6 +114,7 @@ class StorageService {
     required List<String> playerNames,
   }) {
     totalGamesPlayed += 1;
+    clearActiveGame();
     history.insert(
       0,
       GameHistoryEntry(
@@ -125,5 +170,6 @@ class StorageService {
     totalCorrectAnswers = 0;
     totalTerritoriesAcquired = 0;
     defaultVictoryTarget = 80;
+    clearActiveGame();
   }
 }

@@ -6,7 +6,16 @@ import '../data/events_data.dart';
 import '../models/biblical_card.dart';
 import '../models/board_tile.dart';
 import '../models/event_card.dart';
+import '../models/pawn.dart';
 import '../models/player.dart';
+
+enum GameRuleMode {
+  competition('Compétition'),
+  cooperation('Coopération');
+
+  final String label;
+  const GameRuleMode(this.label);
+}
 
 class DiceRollResult {
   final int die1;
@@ -37,13 +46,8 @@ class MoveOutcome {
   });
 }
 
-/// Moteur de jeu complet (Phase 2) :
-/// - Déplacements, doubles, passage par DÉPART
-/// - Acquisition de territoires et Enchères
-/// - Construction des 5 niveaux de maîtrise
-/// - Bonus de famille biblique complète
-/// - Cartes Événement, Récompenses, Défis et Rattrapage sans élimination
-/// - Conditions de victoire (Points de connaissance ou 2 familles complètes)
+/// Moteur de jeu complet (2 à 6 joueurs, Compétition ou Coopération,
+/// filtre de difficulté et sérialisation pour sauvegarde/reprise).
 class GameEngine {
   final List<Player> players;
   final List<BoardTile> board;
@@ -51,6 +55,8 @@ class GameEngine {
   final List<GameEventCard> eventsDeck;
   final Random _random;
   final int victoryTargetPoints;
+  final GameRuleMode ruleMode;
+  final DifficultyLevel? difficultyFilter;
 
   int currentPlayerIndex = 0;
   int _cardCursor = 0;
@@ -58,6 +64,7 @@ class GameEngine {
   DiceRollResult? lastRoll;
   bool hasRolledThisTurn = false;
   Player? winner;
+  bool collectiveVictory = false;
   final List<String> actionLog = [];
 
   GameEngine({
@@ -67,21 +74,28 @@ class GameEngine {
     List<GameEventCard>? eventsDeck,
     Random? random,
     this.victoryTargetPoints = 80,
-  })  : assert(players.length >= 2 && players.length <= 4,
-            'Le jeu nécessite entre 2 et 4 joueurs locaux.'),
+    this.ruleMode = GameRuleMode.competition,
+    this.difficultyFilter,
+  })  : assert(players.length >= 2 && players.length <= 6,
+            'Le jeu nécessite entre 2 et 6 joueurs.'),
         board = board ?? BoardData.tiles,
-        deck = List<BiblicalCard>.from(deck ?? CardsData.initialCards),
+        deck = List<BiblicalCard>.from(
+          deck ?? CardsData.byDifficulty(difficultyFilter),
+        ),
         eventsDeck = List<GameEventCard>.from(eventsDeck ?? EventsData.events),
         _random = random ?? Random() {
     this.deck.shuffle(_random);
     this.eventsDeck.shuffle(_random);
     _log(
-        'Nouvelle partie démarrée avec ${players.length} joueurs. Objectif : $victoryTargetPoints pts ou 2 familles complètes.');
+        'Nouvelle partie (${ruleMode.label}) avec ${players.length} joueurs. Objectif : $victoryTargetPoints pts.');
   }
 
   Player get currentPlayer => players[currentPlayerIndex];
 
-  bool get isGameOver => winner != null;
+  bool get isGameOver => winner != null || collectiveVictory;
+
+  int get totalCollectivePoints =>
+      players.fold(0, (sum, p) => sum + p.knowledgePoints);
 
   void _log(String message) {
     actionLog.insert(0, message);
@@ -90,7 +104,6 @@ class GameEngine {
     }
   }
 
-  /// Lance deux dés numériques (1 à 6).
   DiceRollResult rollDice() {
     final d1 = _random.nextInt(6) + 1;
     final d2 = _random.nextInt(6) + 1;
@@ -102,7 +115,6 @@ class GameEngine {
     return result;
   }
 
-  /// Déplace le joueur actif selon le résultat des dés.
   MoveOutcome moveCurrentPlayer(DiceRollResult roll) {
     final player = currentPlayer;
     final prevPos = player.position;
@@ -113,7 +125,6 @@ class GameEngine {
       player.consecutiveDoubles = 0;
     }
 
-    // 3 doubles consécutifs -> Temps de réflexion (case 10)
     if (player.consecutiveDoubles >= 3) {
       player.consecutiveDoubles = 0;
       player.position = 10;
@@ -153,7 +164,6 @@ class GameEngine {
     );
   }
 
-  /// Retourne le propriétaire d'un territoire, ou null s'il est libre.
   Player? ownerOfTile(int tileIndex) {
     for (final p in players) {
       if (p.ownedTileIndices.contains(tileIndex)) {
@@ -163,14 +173,12 @@ class GameEngine {
     return null;
   }
 
-  /// Retourne le niveau de maîtrise (0 si libre, 1..5 si possédé).
   int masteryLevelOfTile(int tileIndex) {
     final owner = ownerOfTile(tileIndex);
     if (owner == null) return 0;
     return owner.tileMasteryLevels[tileIndex] ?? 1;
   }
 
-  /// Vérifie si [player] possède tous les territoires d'une famille biblique.
   bool hasCompleteFamily(Player player, TileFamily family) {
     if (family == TileFamily.speciale) return false;
     final familyTiles =
@@ -179,7 +187,6 @@ class GameEngine {
     return familyTiles.every((t) => player.ownedTileIndices.contains(t.index));
   }
 
-  /// Nombre de familles bibliques complètes détenues par [player].
   int completeFamilyCount(Player player) {
     int count = 0;
     for (final family in TileFamily.values) {
@@ -190,7 +197,6 @@ class GameEngine {
     return count;
   }
 
-  /// Permet au joueur actif d'acquérir un domaine de connaissance biblique libre.
   bool acquireTile(BoardTile tile) {
     final player = currentPlayer;
     if (!tile.isTerritoire) return false;
@@ -199,7 +205,7 @@ class GameEngine {
 
     player.knowledgePoints -= tile.acquisitionCost;
     player.ownedTileIndices.add(tile.index);
-    player.tileMasteryLevels[tile.index] = 1; // Niveau 1 : Découverte
+    player.tileMasteryLevels[tile.index] = 1;
     _log(
         '${player.nom} explore le domaine « ${tile.nom} » (-${tile.acquisitionCost} pts).');
     _applyCatchUpIfNeeded(player);
@@ -207,7 +213,6 @@ class GameEngine {
     return true;
   }
 
-  /// Résout une enchère locale sur un domaine libre.
   bool resolveAuction({
     required BoardTile tile,
     required Player? winnerPlayer,
@@ -230,12 +235,10 @@ class GameEngine {
     return true;
   }
 
-  /// Coût pour passer au niveau de maîtrise suivant (niveaux 2 à 5).
   int upgradeCostForTile(BoardTile tile, int currentLevel) {
     return (tile.acquisitionCost * 0.5).ceil() + currentLevel;
   }
 
-  /// Vérifie si le joueur actif peut élever le niveau de maîtrise d'une case.
   bool canUpgradeMastery(int tileIndex) {
     final player = currentPlayer;
     if (!player.ownedTileIndices.contains(tileIndex)) return false;
@@ -246,7 +249,6 @@ class GameEngine {
     return player.knowledgePoints >= cost;
   }
 
-  /// Élève le niveau de maîtrise d'un territoire (1 -> 5 : Découverte -> Expertise).
   bool upgradeMastery(int tileIndex) {
     if (!canUpgradeMastery(tileIndex)) return false;
     final player = currentPlayer;
@@ -266,14 +268,12 @@ class GameEngine {
     return true;
   }
 
-  /// Calcule les points en jeu lors d'un défi biblique sur un territoire possédé.
   int challengePenaltyForTile(BoardTile tile, Player owner) {
     final level = owner.tileMasteryLevels[tile.index] ?? 1;
     final base = tile.challengeReward + (level - 1);
     return hasCompleteFamily(owner, tile.family) ? base + 2 : base;
   }
 
-  /// Tire la prochaine carte biblique (optionnellement filtrée par catégorie).
   BiblicalCard drawCard({CardCategory? preferredCategory}) {
     if (preferredCategory != null) {
       final matching =
@@ -287,14 +287,12 @@ class GameEngine {
     return card;
   }
 
-  /// Tire la prochaine carte Événement.
   GameEventCard drawEventCard() {
     final event = eventsDeck[_eventCursor % eventsDeck.length];
     _eventCursor += 1;
     return event;
   }
 
-  /// Applique l'effet d'une carte Événement sur le joueur actif.
   void applyEventCard(GameEventCard event) {
     final player = currentPlayer;
     switch (event.effectType) {
@@ -339,7 +337,6 @@ class GameEngine {
     _checkVictory(player);
   }
 
-  /// Résout la réponse à une carte biblique.
   void resolveCardAnswer({
     required BiblicalCard card,
     required bool isCorrect,
@@ -369,7 +366,6 @@ class GameEngine {
     _checkVictory(player);
   }
 
-  /// Applique l'effet d'une case spéciale sans carte (Récompense, Temps de réflexion).
   void applySimpleSpecialTile(BoardTile tile) {
     final player = currentPlayer;
     if (tile.type == TileType.recompense) {
@@ -383,7 +379,6 @@ class GameEngine {
     }
   }
 
-  /// Termine la partie manuellement en désignant le joueur en tête.
   Player finishGameManually() {
     final sorted = List<Player>.from(players)
       ..sort((a, b) => b.knowledgePoints.compareTo(a.knowledgePoints));
@@ -392,7 +387,6 @@ class GameEngine {
     return winner!;
   }
 
-  /// Mécanisme de rattrapage : aucune élimination définitive.
   void _applyCatchUpIfNeeded(Player player) {
     if (player.knowledgePoints <= 0) {
       player.knowledgePoints = 5;
@@ -402,7 +396,18 @@ class GameEngine {
   }
 
   void _checkVictory(Player player) {
-    if (winner != null) return;
+    if (isGameOver) return;
+    if (ruleMode == GameRuleMode.cooperation) {
+      final collectiveGoal = victoryTargetPoints * players.length;
+      if (totalCollectivePoints >= collectiveGoal) {
+        collectiveVictory = true;
+        winner = players.first;
+        _log(
+            '🎉 Victoire collective ! L\'équipe atteint $totalCollectivePoints pts ensemble !');
+      }
+      return;
+    }
+
     if (player.knowledgePoints >= victoryTargetPoints) {
       winner = player;
       _log(
@@ -414,7 +419,6 @@ class GameEngine {
     }
   }
 
-  /// Passe automatiquement au joueur suivant (sauf double valide).
   void nextTurn() {
     if (isGameOver) return;
 
@@ -444,5 +448,87 @@ class GameEngine {
         break;
       }
     } while (attempts < players.length);
+  }
+
+  /// Sérialisation complète pour sauvegarde locale et reprise (« Continuer »).
+  Map<String, dynamic> toJson() => {
+        'currentPlayerIndex': currentPlayerIndex,
+        'victoryTargetPoints': victoryTargetPoints,
+        'ruleMode': ruleMode.name,
+        'difficultyFilter': difficultyFilter?.name,
+        'players': players
+            .map((p) => {
+                  'id': p.id,
+                  'nom': p.nom,
+                  'pawn': p.pawn.type.name,
+                  'isAi': p.isAi,
+                  'aiDifficulty': p.aiDifficulty?.name,
+                  'position': p.position,
+                  'knowledgePoints': p.knowledgePoints,
+                  'ownedTileIndices': p.ownedTileIndices,
+                  'tileMasteryLevels': p.tileMasteryLevels
+                      .map((k, v) => MapEntry(k.toString(), v)),
+                  'skipNextTurn': p.skipNextTurn,
+                  'questionsAnsweredCorrectly': p.questionsAnsweredCorrectly,
+                })
+            .toList(),
+      };
+
+  static GameEngine fromJson(Map<String, dynamic> json) {
+    final modeName = json['ruleMode'] as String? ?? 'competition';
+    final diffName = json['difficultyFilter'] as String?;
+    final restoredPlayers = ((json['players'] as List?) ?? []).map((raw) {
+      final m = Map<String, dynamic>.from(raw as Map);
+      final pawnType = PawnType.values.firstWhere(
+        (pt) => pt.name == (m['pawn'] as String? ?? 'lampe'),
+        orElse: () => PawnType.lampe,
+      );
+      final aiDiffName = m['aiDifficulty'] as String?;
+      final aiDiff = aiDiffName == null
+          ? null
+          : AiDifficulty.values.firstWhere(
+              (d) => d.name == aiDiffName,
+              orElse: () => AiDifficulty.intermediaire,
+            );
+      final mastery =
+          (m['tileMasteryLevels'] as Map<String, dynamic>? ?? {}).map(
+        (k, v) => MapEntry(int.parse(k), (v as num).toInt()),
+      );
+      return Player(
+        id: m['id'] as String,
+        nom: m['nom'] as String,
+        pawn: GamePawn.fromType(pawnType),
+        isAi: m['isAi'] as bool? ?? false,
+        aiDifficulty: aiDiff,
+        position: (m['position'] as num?)?.toInt() ?? 0,
+        knowledgePoints: (m['knowledgePoints'] as num?)?.toInt() ?? 30,
+        ownedTileIndices: ((m['ownedTileIndices'] as List?) ?? [])
+            .map((e) => (e as num).toInt())
+            .toList(),
+        tileMasteryLevels: mastery,
+        skipNextTurn: m['skipNextTurn'] as bool? ?? false,
+        questionsAnsweredCorrectly:
+            (m['questionsAnsweredCorrectly'] as num?)?.toInt() ?? 0,
+      );
+    }).toList();
+
+    final engine = GameEngine(
+      players: restoredPlayers,
+      victoryTargetPoints:
+          (json['victoryTargetPoints'] as num?)?.toInt() ?? 80,
+      ruleMode: GameRuleMode.values.firstWhere(
+        (rm) => rm.name == modeName,
+        orElse: () => GameRuleMode.competition,
+      ),
+      difficultyFilter: diffName == null
+          ? null
+          : DifficultyLevel.values.firstWhere(
+              (d) => d.name == diffName,
+              orElse: () => DifficultyLevel.decouverte,
+            ),
+    );
+    engine.currentPlayerIndex =
+        (json['currentPlayerIndex'] as num?)?.toInt() ?? 0;
+    return engine;
   }
 }

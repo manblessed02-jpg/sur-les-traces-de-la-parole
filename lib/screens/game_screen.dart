@@ -15,8 +15,17 @@ import '../widgets/mastery_sheet.dart';
 
 class GameScreen extends StatefulWidget {
   final List<Player> players;
+  final GameRuleMode ruleMode;
+  final DifficultyLevel? difficultyFilter;
+  final Map<String, dynamic>? savedEngineJson;
 
-  const GameScreen({super.key, required this.players});
+  const GameScreen({
+    super.key,
+    this.players = const [],
+    this.ruleMode = GameRuleMode.competition,
+    this.difficultyFilter,
+    this.savedEngineJson,
+  });
 
   @override
   State<GameScreen> createState() => _GameScreenState();
@@ -28,37 +37,87 @@ class _GameScreenState extends State<GameScreen> {
   final _sound = SoundService.instance;
   final _storage = StorageService.instance;
   bool _isRolling = false;
+  bool _isAnimatingMove = false;
   bool _isAiBusy = false;
+  bool _isPaused = false;
   int _displayDie1 = 1;
   int _displayDie2 = 1;
 
   @override
   void initState() {
     super.initState();
-    _engine = GameEngine(
-      players: widget.players,
-      victoryTargetPoints: _storage.defaultVictoryTarget,
-    );
+    if (widget.savedEngineJson != null) {
+      _engine = GameEngine.fromJson(widget.savedEngineJson!);
+    } else {
+      _engine = GameEngine(
+        players: widget.players,
+        victoryTargetPoints: _storage.defaultVictoryTarget,
+        ruleMode: widget.ruleMode,
+        difficultyFilter: widget.difficultyFilter,
+      );
+      _storage.saveActiveGame(_engine.toJson());
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _checkAiTurn());
   }
 
+  void _autoSave() {
+    if (!_engine.isGameOver) {
+      _storage.saveActiveGame(_engine.toJson());
+    }
+  }
+
   void _checkAiTurn() {
-    if (!mounted || _engine.isGameOver) return;
+    if (!mounted || _engine.isGameOver || _isPaused) return;
     if (_engine.currentPlayer.isAi && !_isAiBusy) {
       _runAiTurn();
     }
   }
 
+  Future<void> _animatePawnStepByStep(
+    Player player,
+    MoveOutcome outcome,
+    int totalSteps,
+  ) async {
+    if (outcome.sentToReflection || totalSteps <= 0) {
+      if (mounted) setState(() {});
+      return;
+    }
+
+    setState(() => _isAnimatingMove = true);
+    final startPos = outcome.previousPosition;
+    player.position = startPos;
+    if (mounted) setState(() {});
+
+    for (int step = 1; step <= totalSteps; step++) {
+      await Future.delayed(const Duration(milliseconds: 140));
+      if (!mounted) return;
+      _sound.playPawnStep();
+      setState(() {
+        player.position = (startPos + step) % _engine.board.length;
+      });
+    }
+
+    player.position = outcome.newPosition;
+    if (mounted) {
+      setState(() => _isAnimatingMove = false);
+    }
+  }
+
   Future<void> _runAiTurn() async {
-    if (_isAiBusy || _engine.isGameOver || !_engine.currentPlayer.isAi) return;
+    if (_isAiBusy || _engine.isGameOver || _isPaused || !_engine.currentPlayer.isAi) {
+      return;
+    }
     setState(() => _isAiBusy = true);
 
-    await Future.delayed(const Duration(milliseconds: 550));
-    if (!mounted) return;
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted || _isPaused) {
+      if (mounted) setState(() => _isAiBusy = false);
+      return;
+    }
 
     _sound.playDiceRoll();
     setState(() => _isRolling = true);
-    await Future.delayed(const Duration(milliseconds: 650));
+    await Future.delayed(const Duration(milliseconds: 600));
     if (!mounted) return;
 
     final roll = _engine.rollDice();
@@ -68,13 +127,14 @@ class _GameScreenState extends State<GameScreen> {
       _isRolling = false;
     });
 
-    _sound.playPawnStep();
+    final ai = _engine.currentPlayer;
     final outcome = _engine.moveCurrentPlayer(roll);
-    setState(() {});
-    await Future.delayed(const Duration(milliseconds: 450));
+    await _animatePawnStepByStep(ai, outcome, roll.total);
     if (!mounted) return;
 
-    final ai = _engine.currentPlayer;
+    await Future.delayed(const Duration(milliseconds: 250));
+    if (!mounted) return;
+
     if (!outcome.sentToReflection) {
       final tile = outcome.landedTile;
       if (tile.isTerritoire) {
@@ -169,16 +229,24 @@ class _GameScreenState extends State<GameScreen> {
       _engine.nextTurn();
       _isAiBusy = false;
     });
+    _autoSave();
     _checkAiTurn();
   }
 
   Future<void> _onRollDice() async {
-    if (_isRolling || _isAiBusy || _engine.isGameOver) return;
+    if (_isRolling ||
+        _isAnimatingMove ||
+        _isAiBusy ||
+        _isPaused ||
+        _engine.isGameOver) {
+      return;
+    }
     if (_engine.currentPlayer.isAi) return;
 
     _sound.playDiceRoll();
     setState(() => _isRolling = true);
-    await Future.delayed(const Duration(milliseconds: 650));
+    await Future.delayed(const Duration(milliseconds: 600));
+    if (!mounted) return;
 
     final roll = _engine.rollDice();
     setState(() {
@@ -187,15 +255,16 @@ class _GameScreenState extends State<GameScreen> {
       _isRolling = false;
     });
 
-    _sound.playPawnStep();
+    final player = _engine.currentPlayer;
     final outcome = _engine.moveCurrentPlayer(roll);
-    setState(() {});
+    await _animatePawnStepByStep(player, outcome, roll.total);
+    if (!mounted) return;
 
     if (outcome.passedStart && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            '${_engine.currentPlayer.nom} passe par DÉPART : +5 pts de connaissance !',
+            '${player.nom} passe par DÉPART : +5 pts de connaissance !',
           ),
           backgroundColor: AppTheme.vertProfond,
           duration: const Duration(seconds: 2),
@@ -205,6 +274,15 @@ class _GameScreenState extends State<GameScreen> {
 
     if (!outcome.sentToReflection) {
       await _resolveLanding(outcome.landedTile);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${player.nom} a fait 3 doubles : pause sur Temps de réflexion.',
+          ),
+          backgroundColor: AppTheme.bordeaux,
+        ),
+      );
     }
 
     if (!mounted) return;
@@ -216,6 +294,7 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _engine.nextTurn();
     });
+    _autoSave();
     _checkAiTurn();
   }
 
@@ -453,14 +532,73 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
+  Future<void> _showPauseMenu() async {
+    setState(() => _isPaused = true);
+    final action = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: AppTheme.ivoire,
+        title: const Row(
+          children: [
+            Icon(Icons.pause_circle_filled, color: AppTheme.vertProfond),
+            SizedBox(width: 8),
+            Text(
+              'Partie en pause',
+              style: TextStyle(
+                color: AppTheme.vertProfond,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          'Mode : ${_engine.ruleMode.label}\n'
+          'Joueurs : ${_engine.players.length}\n'
+          'Tu peux sauvegarder ta progression et reprendre plus tard depuis l\'accueil.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop('finish'),
+            child: const Text('Terminer maintenant'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(context).pop('save_quit'),
+            child: const Text('Sauvegarder et quitter'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop('resume'),
+            child: const Text('Continuer'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() => _isPaused = false);
+
+    if (action == 'save_quit') {
+      _autoSave();
+      Navigator.of(context).pop();
+    } else if (action == 'finish') {
+      _engine.finishGameManually();
+      await _showVictoryDialog();
+    } else {
+      _checkAiTurn();
+    }
+  }
+
   Future<void> _showVictoryDialog() async {
     final winner = _engine.winner;
     if (winner == null) return;
 
     _sound.playVictory();
+    final isCoop = _engine.collectiveVictory;
     _storage.recordGameFinished(
-      winnerName: winner.nom,
-      winnerPoints: winner.knowledgePoints,
+      winnerName: isCoop
+          ? 'Équipe (${_engine.players.map((p) => p.nom).join(', ')})'
+          : winner.nom,
+      winnerPoints: isCoop ? _engine.totalCollectivePoints : winner.knowledgePoints,
       playerNames: _engine.players.map((p) => p.nom).toList(),
     );
 
@@ -469,9 +607,9 @@ class _GameScreenState extends State<GameScreen> {
       barrierDismissible: false,
       builder: (_) => AlertDialog(
         backgroundColor: AppTheme.ivoire,
-        title: const Text(
-          'Partie terminée !',
-          style: TextStyle(
+        title: Text(
+          isCoop ? 'Victoire collective !' : 'Partie terminée !',
+          style: const TextStyle(
             color: AppTheme.vertProfond,
             fontWeight: FontWeight.w900,
           ),
@@ -479,10 +617,16 @@ class _GameScreenState extends State<GameScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(winner.pawn.icon, size: 48, color: winner.pawn.color),
+            Icon(
+              isCoop ? Icons.groups_rounded : winner.pawn.icon,
+              size: 48,
+              color: isCoop ? AppTheme.vertProfond : winner.pawn.color,
+            ),
             const SizedBox(height: 10),
             Text(
-              '${winner.nom} remporte la partie (${winner.knowledgePoints} pts, ${_engine.completeFamilyCount(winner)} famille(s) complète(s)) !',
+              isCoop
+                  ? 'Bravo à toute l\'équipe ! Vous avez réuni ${_engine.totalCollectivePoints} pts ensemble !'
+                  : '${winner.nom} remporte la partie (${winner.knowledgePoints} pts, ${_engine.completeFamilyCount(winner)} famille(s) complète(s)) !',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
             ),
@@ -602,12 +746,9 @@ class _GameScreenState extends State<GameScreen> {
             },
           ),
           IconButton(
-            tooltip: 'Terminer la partie',
-            icon: const Icon(Icons.flag),
-            onPressed: () async {
-              _engine.finishGameManually();
-              await _showVictoryDialog();
-            },
+            tooltip: 'Pause / Sauvegarder',
+            icon: const Icon(Icons.pause_circle_outline),
+            onPressed: _showPauseMenu,
           ),
         ],
       ),
@@ -635,6 +776,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildScoreHeader(Player active) {
+    final isCoop = _engine.ruleMode == GameRuleMode.cooperation;
+    final collectiveGoal = _engine.victoryTargetPoints * _engine.players.length;
+
     return Container(
       color: AppTheme.blancCasse,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -655,7 +799,9 @@ class _GameScreenState extends State<GameScreen> {
                 ),
               ),
               Text(
-                'Objectif : ${_engine.victoryTargetPoints} pts',
+                isCoop
+                    ? 'Équipe : ${_engine.totalCollectivePoints}/$collectiveGoal pts'
+                    : 'Objectif : ${_engine.victoryTargetPoints} pts',
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
@@ -713,7 +859,8 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildControlsBar(Player active) {
-    final disabled = _isRolling || _isAiBusy || active.isAi;
+    final disabled =
+        _isRolling || _isAnimatingMove || _isAiBusy || _isPaused || active.isAi;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -739,7 +886,9 @@ class _GameScreenState extends State<GameScreen> {
               label: Text(
                 active.isAi
                     ? 'Tour de l\'IA...'
-                    : (_isRolling ? 'Lancer...' : 'LANCER LES DÉS'),
+                    : (_isRolling
+                        ? 'Lancer...'
+                        : (_isAnimatingMove ? 'Déplacement...' : 'LANCER LES DÉS')),
                 textAlign: TextAlign.center,
               ),
             ),

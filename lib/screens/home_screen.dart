@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../data/cards_data.dart';
+import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import 'game_screen.dart';
 import 'history_screen.dart';
 import 'library_screen.dart';
 import 'online_lobby_screen.dart';
@@ -9,11 +11,31 @@ import 'rules_screen.dart';
 import 'settings_screen.dart';
 import 'setup_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final _storage = StorageService.instance;
+
+  Future<void> _resumeSavedGame() async {
+    final saved = _storage.loadActiveGame();
+    if (saved == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => GameScreen(savedEngineJson: saved),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final hasSaved = _storage.hasSavedGame();
+
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(
@@ -21,11 +43,11 @@ class HomeScreen extends StatelessWidget {
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
+              AppTheme.boisTable,
               AppTheme.vertProfond,
-              Color(0xFF23533D),
               AppTheme.ivoire,
             ],
-            stops: [0.0, 0.35, 0.35],
+            stops: [0.0, 0.36, 0.36],
           ),
         ),
         child: SafeArea(
@@ -42,10 +64,10 @@ class HomeScreen extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: AppTheme.ivoire,
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.orDoux, width: 3),
+                        border: Border.all(color: AppTheme.bordureCarmin, width: 3.5),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withOpacity(0.25),
+                            color: Colors.black.withOpacity(0.32),
                             blurRadius: 16,
                             offset: const Offset(0, 6),
                           ),
@@ -54,7 +76,7 @@ class HomeScreen extends StatelessWidget {
                       child: const Icon(
                         Icons.menu_book_rounded,
                         size: 56,
-                        color: AppTheme.vertProfond,
+                        color: AppTheme.boisTable,
                       ),
                     ),
                     const SizedBox(height: 14),
@@ -74,7 +96,7 @@ class HomeScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 14, vertical: 7),
                       decoration: BoxDecoration(
-                        color: AppTheme.orDoux.withOpacity(0.2),
+                        color: AppTheme.orDoux.withOpacity(0.22),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: AppTheme.orDoux),
                       ),
@@ -96,33 +118,47 @@ class HomeScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (hasSaved) ...[
+                              ElevatedButton.icon(
+                                onPressed: _resumeSavedGame,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppTheme.orDoux,
+                                  foregroundColor: AppTheme.boisTable,
+                                ),
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                label: const Text('Continuer la partie'),
+                              ),
+                              const SizedBox(height: 10),
+                            ],
                             ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
+                              onPressed: () async {
+                                await Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) =>
                                         const SetupScreen(soloMode: true),
                                   ),
                                 );
+                                if (mounted) setState(() {});
                               },
                               icon: const Icon(Icons.smart_toy_outlined),
                               label: const Text('Mode Solo (contre l\'IA)'),
                             ),
                             const SizedBox(height: 10),
                             ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.of(context).push(
+                              onPressed: () async {
+                                await Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) =>
                                         const SetupScreen(soloMode: false),
                                   ),
                                 );
+                                if (mounted) setState(() {});
                               },
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.vertMoyen,
+                                backgroundColor: AppTheme.ocreTerritoire,
                               ),
                               icon: const Icon(Icons.groups_rounded),
-                              label: const Text('Multijoueur local (2 à 4)'),
+                              label: const Text('Multijoueur local (2 à 6)'),
                             ),
                             const SizedBox(height: 10),
                             ElevatedButton.icon(
@@ -134,7 +170,7 @@ class HomeScreen extends StatelessWidget {
                                 );
                               },
                               style: ElevatedButton.styleFrom(
-                                backgroundColor: AppTheme.bleuRoyal,
+                                backgroundColor: AppTheme.merGalilee,
                               ),
                               icon: const Icon(Icons.wifi_tethering),
                               label: const Text('Jouer avec des amis (En ligne)'),
@@ -149,9 +185,9 @@ class HomeScreen extends StatelessWidget {
                                 );
                               },
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: AppTheme.bleuRoyal,
+                                foregroundColor: AppTheme.boisTable,
                                 side: const BorderSide(
-                                    color: AppTheme.bleuRoyal, width: 1.5),
+                                    color: AppTheme.boisClair, width: 1.5),
                                 padding:
                                     const EdgeInsets.symmetric(vertical: 12),
                                 shape: RoundedRectangleBorder(
@@ -241,14 +277,14 @@ class _MiniNavButton extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, color: AppTheme.vertProfond, size: 22),
+            Icon(icon, color: AppTheme.boisTable, size: 22),
             const SizedBox(height: 3),
             Text(
               label,
               style: const TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w600,
-                color: AppTheme.vertProfond,
+                color: AppTheme.boisTable,
               ),
             ),
           ],

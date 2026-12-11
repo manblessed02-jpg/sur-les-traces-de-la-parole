@@ -161,6 +161,47 @@ void main() {
       engine.applyEventCard(ev);
       expect(players[0].knowledgePoints, 34);
     });
+
+    test('Support de 6 joueurs, mode Coopération, filtre difficulté et sérialisation JSON', () {
+      final sixPlayers = List.generate(
+        6,
+        (i) => Player(
+          id: 'p$i',
+          nom: 'Joueur ${i + 1}',
+          pawn: GamePawn.fromType(PawnType.values[i]),
+          knowledgePoints: 20,
+        ),
+      );
+      final engine = GameEngine(
+        players: sixPlayers,
+        victoryTargetPoints: 25,
+        ruleMode: GameRuleMode.cooperation,
+        difficultyFilter: DifficultyLevel.decouverte,
+        random: Random(7),
+      );
+
+      expect(engine.players.length, 6);
+      expect(
+        engine.deck.every((c) => c.difficulty == DifficultyLevel.decouverte),
+        true,
+      );
+
+      // Sérialisation et restauration
+      sixPlayers[0].position = 12;
+      final restored = GameEngine.fromJson(engine.toJson());
+      expect(restored.players.length, 6);
+      expect(restored.players[0].position, 12);
+      expect(restored.ruleMode, GameRuleMode.cooperation);
+      expect(restored.difficultyFilter, DifficultyLevel.decouverte);
+
+      // Victoire collective (6 * 25 = 150 pts)
+      for (final p in restored.players) {
+        p.knowledgePoints = 25;
+      }
+      restored.applySimpleSpecialTile(BoardData.tiles[20]);
+      expect(restored.collectiveVictory, true);
+      expect(restored.isGameOver, true);
+    });
   });
 
   group('Intelligence artificielle (Phase 4)', () {
@@ -179,9 +220,9 @@ void main() {
         pawn: GamePawn.fromType(PawnType.lampe),
       );
       final engine = GameEngine(players: [aiPlayer, human], random: Random(1));
-      engine.acquireTile(BoardData.tiles[1]); // Origines
-      engine.acquireTile(BoardData.tiles[3]); // Origines
-      // Il ne reste que case 4 (coût 7) : reste 10 - 7 = 3 pts (< réserve 8),
+      engine.acquireTile(BoardData.tiles[1]); // Origines (coût 6)
+      engine.acquireTile(BoardData.tiles[3]); // Origines (coût 6)
+      // Il reste 10 pts ; case 4 (coût 7) laisse 3 pts (< réserve 8),
       // mais elle complète la famille Origines -> l'IA Expert doit acheter !
       final ai = AiController(random: Random(1));
       expect(ai.shouldAcquireTile(engine, aiPlayer, BoardData.tiles[4]), true);

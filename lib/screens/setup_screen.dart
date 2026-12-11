@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import '../engine/game_engine.dart';
+import '../models/biblical_card.dart';
 import '../models/pawn.dart';
 import '../models/player.dart';
 import '../theme/app_theme.dart';
 import 'game_screen.dart';
 
-/// Écran de configuration : Mode Solo (vs IA) ou Multijoueur local (2 à 4 joueurs).
+/// Écran de configuration : Mode Solo (vs IA) ou Multijoueur local (2 à 6 joueurs),
+/// choix Compétition/Coopération et filtre de difficulté des cartes.
 class SetupScreen extends StatefulWidget {
   final bool soloMode;
 
@@ -17,6 +20,8 @@ class SetupScreen extends StatefulWidget {
 class _SetupScreenState extends State<SetupScreen> {
   late int _playerCount;
   AiDifficulty _aiDifficulty = AiDifficulty.intermediaire;
+  GameRuleMode _ruleMode = GameRuleMode.competition;
+  DifficultyLevel? _difficultyFilter;
 
   late final List<TextEditingController> _nameControllers;
   late final List<bool> _isAiSlot;
@@ -26,18 +31,29 @@ class _SetupScreenState extends State<SetupScreen> {
     PawnType.livre,
     PawnType.colombe,
     PawnType.couronne,
+    PawnType.ancre,
+    PawnType.olivier,
   ];
 
   @override
   void initState() {
     super.initState();
     _playerCount = 2;
-    _isAiSlot = [false, widget.soloMode, widget.soloMode, widget.soloMode];
+    _isAiSlot = [
+      false,
+      widget.soloMode,
+      widget.soloMode,
+      widget.soloMode,
+      widget.soloMode,
+      widget.soloMode,
+    ];
     _nameControllers = [
       TextEditingController(text: 'Joueur 1'),
       TextEditingController(text: widget.soloMode ? 'IA Sagesse' : 'Joueur 2'),
       TextEditingController(text: widget.soloMode ? 'IA Parcours' : 'Joueur 3'),
       TextEditingController(text: widget.soloMode ? 'IA Lumière' : 'Joueur 4'),
+      TextEditingController(text: widget.soloMode ? 'IA Grâce' : 'Joueur 5'),
+      TextEditingController(text: widget.soloMode ? 'IA Espérance' : 'Joueur 6'),
     ];
   }
 
@@ -78,7 +94,11 @@ class _SetupScreenState extends State<SetupScreen> {
 
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => GameScreen(players: players),
+        builder: (_) => GameScreen(
+          players: players,
+          ruleMode: _ruleMode,
+          difficultyFilter: _difficultyFilter,
+        ),
       ),
     );
   }
@@ -99,7 +119,7 @@ class _SetupScreenState extends State<SetupScreen> {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 540),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -110,7 +130,7 @@ class _SetupScreenState extends State<SetupScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          'Nombre de participants',
+                          'Nombre de participants (2 à 6)',
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.bold,
@@ -118,16 +138,100 @@ class _SetupScreenState extends State<SetupScreen> {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        SegmentedButton<int>(
-                          segments: const [
-                            ButtonSegment(value: 2, label: Text('2 joueurs')),
-                            ButtonSegment(value: 3, label: Text('3 joueurs')),
-                            ButtonSegment(value: 4, label: Text('4 joueurs')),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [2, 3, 4, 5, 6].map((count) {
+                            final selected = _playerCount == count;
+                            return ChoiceChip(
+                              label: Text('$count joueurs'),
+                              selected: selected,
+                              selectedColor: AppTheme.vertProfond,
+                              labelStyle: TextStyle(
+                                color: selected
+                                    ? AppTheme.ivoire
+                                    : AppTheme.texteSombre,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _playerCount = count),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Mode de jeu',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.vertProfond,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        SegmentedButton<GameRuleMode>(
+                          segments: GameRuleMode.values
+                              .map((m) => ButtonSegment(
+                                    value: m,
+                                    label: Text(m.label),
+                                  ))
+                              .toList(),
+                          selected: {_ruleMode},
+                          onSelectionChanged: (val) =>
+                              setState(() => _ruleMode = val.first),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _ruleMode == GameRuleMode.cooperation
+                              ? 'Coopération : tous les joueurs unissent leurs points pour atteindre l\'objectif collectif !'
+                              : 'Compétition : le premier à atteindre l\'objectif ou 2 familles complètes gagne.',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppTheme.texteDoux,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Niveau des cartes bibliques',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.vertProfond,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Toutes'),
+                              selected: _difficultyFilter == null,
+                              selectedColor: AppTheme.bleuRoyal,
+                              labelStyle: TextStyle(
+                                color: _difficultyFilter == null
+                                    ? Colors.white
+                                    : AppTheme.texteSombre,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              onSelected: (_) =>
+                                  setState(() => _difficultyFilter = null),
+                            ),
+                            ...DifficultyLevel.values.map((lvl) {
+                              final sel = _difficultyFilter == lvl;
+                              return ChoiceChip(
+                                label: Text(lvl.label),
+                                selected: sel,
+                                selectedColor: AppTheme.bleuRoyal,
+                                labelStyle: TextStyle(
+                                  color:
+                                      sel ? Colors.white : AppTheme.texteSombre,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                                onSelected: (_) =>
+                                    setState(() => _difficultyFilter = lvl),
+                              );
+                            }),
                           ],
-                          selected: {_playerCount},
-                          onSelectionChanged: (val) {
-                            setState(() => _playerCount = val.first);
-                          },
                         ),
                         if (hasAnyAi) ...[
                           const SizedBox(height: 16),
