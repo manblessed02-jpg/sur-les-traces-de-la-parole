@@ -56,14 +56,9 @@ class _GameBoardWidgetState extends State<GameBoardWidget>
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppTheme.boisTable,
-            AppTheme.boisClair,
-            AppTheme.boisTable,
-          ],
+        image: const DecorationImage(
+          image: AssetImage('assets/images/board_bg.jpg'),
+          fit: BoxFit.cover,
         ),
         borderRadius: BorderRadius.circular(14),
       ),
