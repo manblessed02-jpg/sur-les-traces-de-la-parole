@@ -1,0 +1,31 @@
+name: sur_les_traces_de_la_parole
+description: "Sur les traces de la Parole — Jeu de société biblique numérique inspiré du Monopoly."
+publish_to: "none"
+version: 0.2.2+4
+
+environment:
+  sdk: ">=3.2.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.6
+  audioplayers: ^6.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/images/home_banner.jpg
+    - assets/images/board_bg.jpg
+    - assets/sounds/dice_roll.wav
+    - assets/sounds/dice_land.wav
+    - assets/sounds/pawn_step.wav
+    - assets/sounds/correct.wav
+    - assets/sounds/wrong.wav
+    - assets/sounds/acquire.wav
+    - assets/sounds/victory.wav
