@@ -260,7 +260,7 @@ void main() {
       expect(ids.length, CardsData.initialCards.length);
     });
 
-    test('drawCard ne répète aucune carte tant que la catégorie n'est pas épuisée', () {
+    test('drawCard ne répète aucune carte tant que la catégorie n\'est pas épuisée', () {
       final engine = GameEngine(players: createPlayers(), random: Random(99));
       final catACount = engine.deck
           .where((c) => c.category == CardCategory.connaisTuLaBible)
