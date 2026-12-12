@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../data/cards_data.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import 'bible_reader_screen.dart';
 import 'game_screen.dart';
 import 'history_screen.dart';
 import 'library_screen.dart';
@@ -237,6 +238,30 @@ class _HomeScreenState extends State<HomeScreen> {
                                 icon: const Icon(Icons.library_books_outlined),
                                 label: Text(
                                   'Bibliothèque biblique (${CardsData.initialCards.length} cartes)',
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute(
+                                      builder: (_) => const BibleReaderScreen(),
+                                    ),
+                                  );
+                                },
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppTheme.vertProfond,
+                                  side: const BorderSide(
+                                      color: AppTheme.vertProfond, width: 1.5),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                ),
+                                icon: const Icon(Icons.menu_book_rounded),
+                                label: const Text(
+                                  'Bible & Commentaires (LSG 1910)',
                                 ),
                               ),
                               const SizedBox(height: 12),

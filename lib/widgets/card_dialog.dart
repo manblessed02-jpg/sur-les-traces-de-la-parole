@@ -1,10 +1,13 @@
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../models/biblical_card.dart';
 import '../theme/app_theme.dart';
+import 'bible_passage_sheet.dart';
 
 /// Boîte de dialogue interactive pour afficher une carte biblique,
+/// mélanger aléatoirement l'ordre des propositions (A/B/C/D),
 /// laisser au joueur le temps de chercher dans sa Bible (catégorie B),
-/// puis afficher la correction et l'explication pédagogique.
+/// puis afficher la correction, l'explication et l'accès au verset + contexte.
 class BiblicalCardDialog extends StatefulWidget {
   final BiblicalCard card;
   final String playerName;
@@ -22,21 +25,26 @@ class BiblicalCardDialog extends StatefulWidget {
 }
 
 class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
-  int? _selectedIndex;
+  int? _selectedDisplayIndex;
   bool _answered = false;
   late bool _showOptions;
+  late final List<int> _shuffledIndices;
 
   @override
   void initState() {
     super.initState();
     // Pour « Ouvre ta Bible ! », on laisse le joueur chercher le passage avant de révéler les choix
     _showOptions = widget.card.category != CardCategory.ouvreTaBible;
+    // Mélange aléatoire de l'ordre des réponses à chaque tirage
+    _shuffledIndices = List<int>.generate(widget.card.options.length, (i) => i)
+      ..shuffle(Random());
   }
 
   @override
   Widget build(BuildContext context) {
     final card = widget.card;
-    final isCorrect = _selectedIndex == card.correctOptionIndex;
+    final isCorrect = _selectedDisplayIndex != null &&
+        _shuffledIndices[_selectedDisplayIndex!] == card.correctOptionIndex;
 
     return AlertDialog(
       backgroundColor: AppTheme.ivoire,
@@ -123,10 +131,12 @@ class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
             ],
             if (_showOptions) ...[
               const SizedBox(height: 6),
-              for (int i = 0; i < card.options.length; i++)
+              for (int displayIdx = 0;
+                  displayIdx < _shuffledIndices.length;
+                  displayIdx++)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: _buildOptionTile(i),
+                  child: _buildOptionTile(displayIdx),
                 ),
             ],
             if (_answered) ...[
@@ -170,6 +180,28 @@ class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
                       card.explication,
                       style: const TextStyle(fontSize: 13),
                     ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => BiblePassageSheet.show(
+                        context,
+                        reference: card.referenceBiblique,
+                        fallbackExplication: card.explication,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppTheme.vertProfond,
+                        side: const BorderSide(color: AppTheme.vertProfond),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.menu_book_rounded, size: 18),
+                      label: const Text(
+                        'Lire le verset et le contexte (LSG 1910)',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -187,9 +219,10 @@ class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
     );
   }
 
-  Widget _buildOptionTile(int index) {
-    final isSelected = _selectedIndex == index;
-    final isCorrectOption = index == widget.card.correctOptionIndex;
+  Widget _buildOptionTile(int displayIndex) {
+    final originalIndex = _shuffledIndices[displayIndex];
+    final isSelected = _selectedDisplayIndex == displayIndex;
+    final isCorrectOption = originalIndex == widget.card.correctOptionIndex;
 
     Color bgColor = AppTheme.blancCasse;
     Color borderColor = AppTheme.orDoux.withOpacity(0.6);
@@ -209,7 +242,7 @@ class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
           ? null
           : () {
               setState(() {
-                _selectedIndex = index;
+                _selectedDisplayIndex = displayIndex;
                 _answered = true;
               });
             },
@@ -222,7 +255,7 @@ class _BiblicalCardDialogState extends State<BiblicalCardDialog> {
           border: Border.all(color: borderColor, width: 1.3),
         ),
         child: Text(
-          widget.card.options[index],
+          widget.card.options[originalIndex],
           style: const TextStyle(fontSize: 14, color: AppTheme.texteSombre),
         ),
       ),

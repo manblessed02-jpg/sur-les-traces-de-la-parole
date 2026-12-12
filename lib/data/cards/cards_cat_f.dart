@@ -56,10 +56,10 @@ const List<BiblicalCard> cardsCategoryF = [
     difficulty: DifficultyLevel.decouverte,
     question: 'Selon 1 Corinthiens 13:4, quelles sont les deux premières qualités de l\'amour (la charité) ?',
     options: [
-      'Elle est rapide et bruyante',
+      'Elle est humble et zélée',
       'Elle est patiente et pleine de bonté',
-      'Elle est fière et sévère',
-      'Elle est timide et distante',
+      'Elle est juste et miséricordieuse',
+      'Elle est douce et fidèle',
     ],
     correctOptionIndex: 1,
     referenceBiblique: '1 Corinthiens 13:4',

@@ -5,8 +5,9 @@ import 'cards/cards_cat_c.dart';
 import 'cards/cards_cat_d.dart';
 import 'cards/cards_cat_e.dart';
 import 'cards/cards_cat_f.dart';
+import 'cards/cards_extra.dart';
 
-/// Bibliothèque initiale complète de 204 cartes bibliques vérifiées
+/// Bibliothèque complète de 324 cartes bibliques vérifiées
 /// (Bible Louis Segond 1910), réparties sur les 6 catégories et 3 niveaux.
 class CardsData {
   static final List<BiblicalCard> initialCards = List.unmodifiable([
@@ -16,6 +17,7 @@ class CardsData {
     ...cardsCategoryD,
     ...cardsCategoryE,
     ...cardsCategoryF,
+    ...cardsExtra,
   ]);
 
   static List<BiblicalCard> byDifficulty(DifficultyLevel? level) {

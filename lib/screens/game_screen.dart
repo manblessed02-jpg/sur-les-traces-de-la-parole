@@ -9,6 +9,7 @@ import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/auction_dialog.dart';
 import '../widgets/board_widget.dart';
+import '../widgets/bible_passage_sheet.dart';
 import '../widgets/card_dialog.dart';
 import '../widgets/dice_widget.dart';
 import '../widgets/mastery_sheet.dart';
@@ -794,6 +795,26 @@ class _GameScreenState extends State<GameScreen> {
                 style: const TextStyle(fontWeight: FontWeight.w600),
               ),
             ],
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).pop();
+                  BiblePassageSheet.show(
+                    context,
+                    reference: tile.referenceBiblique,
+                  );
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppTheme.vertProfond,
+                  side: const BorderSide(color: AppTheme.vertProfond),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                ),
+                icon: const Icon(Icons.menu_book_rounded, size: 18),
+                label: const Text('Lire le passage et le contexte (LSG 1910)'),
+              ),
+            ),
           ],
         ),
       ),

@@ -59,8 +59,8 @@ class GameEngine {
   final DifficultyLevel? difficultyFilter;
 
   int currentPlayerIndex = 0;
-  int _cardCursor = 0;
   int _eventCursor = 0;
+  final Set<String> _usedCardIds = {};
   DiceRollResult? lastRoll;
   bool hasRolledThisTurn = false;
   Player? winner;
@@ -275,15 +275,22 @@ class GameEngine {
   }
 
   BiblicalCard drawCard({CardCategory? preferredCategory}) {
-    if (preferredCategory != null) {
-      final matching =
-          deck.where((c) => c.category == preferredCategory).toList();
-      if (matching.isNotEmpty) {
-        return matching[_random.nextInt(matching.length)];
+    final pool = preferredCategory != null
+        ? deck.where((c) => c.category == preferredCategory).toList()
+        : deck;
+    final effectivePool = pool.isNotEmpty ? pool : deck;
+
+    var available =
+        effectivePool.where((c) => !_usedCardIds.contains(c.id)).toList();
+    if (available.isEmpty) {
+      for (final c in effectivePool) {
+        _usedCardIds.remove(c.id);
       }
+      available = List<BiblicalCard>.from(effectivePool)..shuffle(_random);
     }
-    final card = deck[_cardCursor % deck.length];
-    _cardCursor += 1;
+
+    final card = available[_random.nextInt(available.length)];
+    _usedCardIds.add(card.id);
     return card;
   }
 
@@ -456,6 +463,7 @@ class GameEngine {
         'victoryTargetPoints': victoryTargetPoints,
         'ruleMode': ruleMode.name,
         'difficultyFilter': difficultyFilter?.name,
+        'usedCardIds': _usedCardIds.toList(),
         'players': players
             .map((p) => {
                   'id': p.id,
@@ -529,6 +537,8 @@ class GameEngine {
     );
     engine.currentPlayerIndex =
         (json['currentPlayerIndex'] as num?)?.toInt() ?? 0;
+    final used = (json['usedCardIds'] as List?) ?? [];
+    engine._usedCardIds.addAll(used.map((e) => e.toString()));
     return engine;
   }
 }

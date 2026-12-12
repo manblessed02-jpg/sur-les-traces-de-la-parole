@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sur_les_traces_de_la_parole/data/bible_data.dart';
 import 'package:sur_les_traces_de_la_parole/data/board_data.dart';
 import 'package:sur_les_traces_de_la_parole/data/cards_data.dart';
 import 'package:sur_les_traces_de_la_parole/data/events_data.dart';
@@ -249,6 +250,39 @@ void main() {
 
       expect(upgraded.isNotEmpty, true);
       expect(aiPlayer.knowledgePoints, greaterThanOrEqualTo(5));
+    });
+  });
+
+  group('Nouveautés v0.3.0 : Anti-répétition, 324 cartes et Bible LSG 1910', () {
+    test('La bibliothèque contient au moins 324 cartes uniques', () {
+      expect(CardsData.initialCards.length, greaterThanOrEqualTo(324));
+      final ids = CardsData.initialCards.map((c) => c.id).toSet();
+      expect(ids.length, CardsData.initialCards.length);
+    });
+
+    test('drawCard ne répète aucune carte tant que la catégorie n'est pas épuisée', () {
+      final engine = GameEngine(players: createPlayers(), random: Random(99));
+      final catACount = engine.deck
+          .where((c) => c.category == CardCategory.connaisTuLaBible)
+          .length;
+      final drawnIds = <String>{};
+      for (int i = 0; i < catACount; i++) {
+        final card = engine.drawCard(
+          preferredCategory: CardCategory.connaisTuLaBible,
+        );
+        expect(drawnIds.contains(card.id), false);
+        drawnIds.add(card.id);
+      }
+      expect(drawnIds.length, catACount);
+    });
+
+    test('BibleData contient les 66 livres et retourne verset, contexte et commentaire', () {
+      expect(BibleData.allBooks.length, 66);
+      final passage = BibleData.findPassage('Jean 3:16');
+      expect(passage, isNotNull);
+      expect(passage!.texteVerset.isNotEmpty, true);
+      expect(passage.contextePassage.isNotEmpty, true);
+      expect(passage.commentaire.isNotEmpty, true);
     });
   });
 }
