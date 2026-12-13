@@ -1,15 +1,17 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
 import '../models/game_room.dart';
 import '../models/pawn.dart';
+import '../models/player.dart';
 import '../models/user_profile.dart';
 import '../services/multiplayer_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/dice_widget.dart';
+import 'game_screen.dart';
 
-/// Écran Multijoueur en ligne (Phase 5) :
-/// Création de salle, code d'invitation, reconnexion et partie synchronisée.
-/// Fonctionne en mode local synchronisé (0 F) et prêt pour Firebase.
 class OnlineLobbyScreen extends StatefulWidget {
   const OnlineLobbyScreen({super.key});
 
@@ -18,20 +20,27 @@ class OnlineLobbyScreen extends StatefulWidget {
 }
 
 class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
-  final MultiplayerService _service = LocalLoopbackMultiplayerService();
+  late final MultiplayerService _service;
+  late final bool _isCloudActive;
   final TextEditingController _pseudoController =
       TextEditingController(text: 'Jean-Vic');
   final TextEditingController _codeController = TextEditingController();
 
   late final UserProfile _me;
   GameRoom? _currentRoom;
+  StreamSubscription<GameRoom>? _roomSub;
   String? _statusNote;
+  bool _launchedGame = false;
 
   @override
   void initState() {
     super.initState();
+    _isCloudActive = Firebase.apps.isNotEmpty;
+    _service = _isCloudActive
+        ? FirestoreMultiplayerService()
+        : LocalLoopbackMultiplayerService();
     _me = UserProfile(
-      uid: 'uid_host_${DateTime.now().millisecondsSinceEpoch}',
+      uid: 'uid_${DateTime.now().millisecondsSinceEpoch}',
       pseudo: _pseudoController.text,
       favoritePawn: PawnType.lampe,
     );
@@ -39,20 +48,73 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
 
   @override
   void dispose() {
+    _roomSub?.cancel();
     _pseudoController.dispose();
     _codeController.dispose();
     super.dispose();
   }
 
-  Future<void> _createRoom() async {
-    _me.pseudo = _pseudoController.text.trim().isEmpty
-        ? 'Hôte'
-        : _pseudoController.text.trim();
-    final room = await _service.createRoom(_me);
-    setState(() {
-      _currentRoom = room;
-      _statusNote = 'Salle créée ! Partage le code ${room.roomCode}.';
+  void _listenRoom(String roomCode) {
+    _roomSub?.cancel();
+    _roomSub = _service.watchRoom(roomCode).listen((room) {
+      if (!mounted) return;
+      setState(() => _currentRoom = room);
+      if (room.status == RoomStatus.playing && !_launchedGame) {
+        _launchedGame = true;
+        _openOnlineGame(room);
+      }
+    }, onError: (e) {
+      if (mounted) setState(() => _statusNote = e.toString());
     });
+  }
+
+  void _openOnlineGame(GameRoom room) {
+    final gamePlayers = room.players
+        .map(
+          (rp) => Player(
+            id: rp.uid,
+            nom: rp.pseudo,
+            pawn: rp.pawn,
+            isAi: false,
+            position: rp.position,
+            knowledgePoints: rp.knowledgePoints,
+          ),
+        )
+        .toList();
+
+    Navigator.of(context)
+        .push(
+          MaterialPageRoute(
+            builder: (_) => GameScreen(
+              players: gamePlayers,
+              onlineRoomCode: room.roomCode,
+              localUserId: _me.uid,
+              multiplayerService: _service,
+              onlineEndsAtMs: room.endsAtMs,
+            ),
+          ),
+        )
+        .then((_) {
+      if (mounted) {
+        setState(() => _launchedGame = false);
+      }
+    });
+  }
+
+  Future<void> _createRoom() async {
+    try {
+      _me.pseudo = _pseudoController.text.trim().isEmpty
+          ? 'Hôte'
+          : _pseudoController.text.trim();
+      final room = await _service.createRoom(_me);
+      setState(() {
+        _currentRoom = room;
+        _statusNote = 'Salle créée ! Partage le code ${room.roomCode}.';
+      });
+      _listenRoom(room.roomCode);
+    } catch (e) {
+      setState(() => _statusNote = e.toString());
+    }
   }
 
   Future<void> _joinRoom() async {
@@ -65,22 +127,7 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
         _currentRoom = room;
         _statusNote = 'Connecté à la salle ${room.roomCode}.';
       });
-    } catch (e) {
-      setState(() => _statusNote = e.toString());
-    }
-  }
-
-  Future<void> _simulateFriendJoin() async {
-    if (_currentRoom == null) return;
-    try {
-      final friend = UserProfile(
-        uid: 'uid_ami_${_currentRoom!.players.length + 1}',
-        pseudo: 'Ami ${_currentRoom!.players.length}',
-        favoritePawn: PawnType.colombe,
-      );
-      final updated =
-          await _service.joinRoom(_currentRoom!.roomCode, friend);
-      setState(() => _currentRoom = updated);
+      _listenRoom(room.roomCode);
     } catch (e) {
       setState(() => _statusNote = e.toString());
     }
@@ -90,35 +137,9 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
     if (_currentRoom == null) return;
     try {
       await _service.startGame(_currentRoom!.roomCode, _me.uid);
-      setState(() {});
     } catch (e) {
       setState(() => _statusNote = e.toString());
     }
-  }
-
-  Future<void> _rollOnlineDice() async {
-    final room = _currentRoom;
-    if (room == null || room.currentTurnPlayer == null) return;
-    try {
-      final updated = await _service.submitServerRoll(
-        roomCode: room.roomCode,
-        uid: room.currentTurnPlayer!.uid,
-        expectedVersion: room.version,
-      );
-      setState(() => _currentRoom = updated);
-    } catch (e) {
-      setState(() => _statusNote = e.toString());
-    }
-  }
-
-  Future<void> _testDisconnectReconnect() async {
-    final room = _currentRoom;
-    if (room == null) return;
-    await _service.markDisconnected(room.roomCode, _me.uid);
-    setState(() {});
-    await Future.delayed(const Duration(milliseconds: 500));
-    final reconnected = await _service.reconnectToRoom(room.roomCode, _me.uid);
-    setState(() => _currentRoom = reconnected);
   }
 
   @override
@@ -141,17 +162,18 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text(
-                          'Architecture Cloud prête (Budget 0 F)',
-                          style: TextStyle(
+                        Text(
+                          _isCloudActive
+                              ? 'En ligne connecté (Firebase + Vidéo Agora)'
+                              : 'Mode hors-ligne (Firebase non connecté)',
+                          style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             color: AppTheme.vertProfond,
                           ),
                         ),
                         const SizedBox(height: 4),
                         const Text(
-                          'Mode démonstration synchronisée actif hors-ligne. '
-                          'Les règles Firestore et Cloud Functions sont incluses dans firebase/ pour le déploiement Firebase gratuit.',
+                          'Session en ligne : 30 min max, vidéo en direct des concurrents, alerte à 05:00 et décompte à partir de 02:00. Le joueur le plus proche de l\'objectif gagne.',
                           style: TextStyle(fontSize: 12.5),
                         ),
                       ],
@@ -255,7 +277,7 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
                                 '${p.pseudo}${p.uid == room.hostUid ? ' (Hôte)' : ''}',
                               ),
                               subtitle: Text(
-                                'Case ${p.position + 1} • ${p.connected ? 'Connecté' : 'Déconnecté'}',
+                                p.connected ? 'Connecté' : 'Déconnecté',
                               ),
                               trailing: Text(
                                 '${p.knowledgePoints} pts',
@@ -265,44 +287,21 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
                             ),
                           ),
                           const SizedBox(height: 12),
-                          if (room.status == RoomStatus.waiting) ...[
-                            OutlinedButton.icon(
-                              onPressed: _simulateFriendJoin,
-                              icon: const Icon(Icons.person_add_alt_1),
-                              label: const Text('Simuler l\'arrivée d\'un ami'),
-                            ),
-                            const SizedBox(height: 8),
+                          if (room.hostUid == _me.uid &&
+                              room.status == RoomStatus.waiting)
                             ElevatedButton.icon(
                               onPressed: room.players.length >= 2
                                   ? _startOnlineGame
                                   : null,
                               icon: const Icon(Icons.play_arrow),
-                              label: const Text('Démarrer la partie en ligne'),
+                              label: const Text('Démarrer la partie (30 min)'),
+                            )
+                          else if (room.status == RoomStatus.waiting)
+                            const Text(
+                              'En attente que l\'hôte démarre la partie...',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontStyle: FontStyle.italic),
                             ),
-                          ] else ...[
-                            Center(
-                              child: AnimatedDicePair(
-                                die1: room.lastDie1 ?? 1,
-                                die2: room.lastDie2 ?? 1,
-                                isRolling: false,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            ElevatedButton.icon(
-                              onPressed: _rollOnlineDice,
-                              icon: const Icon(Icons.casino),
-                              label: Text(
-                                'Lancer pour ${room.currentTurnPlayer?.pseudo ?? ''}',
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: _testDisconnectReconnect,
-                              icon: const Icon(Icons.sync_problem),
-                              label: const Text(
-                                  'Tester déconnexion / reconnexion'),
-                            ),
-                          ],
                         ],
                       ),
                     ),
