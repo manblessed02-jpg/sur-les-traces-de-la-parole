@@ -74,7 +74,7 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
           (rp) => Player(
             id: rp.uid,
             nom: rp.pseudo,
-            pawn: rp.pawn,
+            pawn: GamePawn.fromType(rp.pawn),
             isAi: false,
             position: rp.position,
             knowledgePoints: rp.knowledgePoints,
@@ -186,7 +186,7 @@ class _OnlineLobbyScreenState extends State<OnlineLobbyScreen> {
                     child: Padding(
                       padding: const EdgeInsets.all(16),
                       child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        crossAxisAlignment: CrossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           TextField(
                             controller: _pseudoController,
