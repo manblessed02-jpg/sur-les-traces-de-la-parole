@@ -3,7 +3,7 @@ import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 
-/// Écran Paramètres (effets sonores, volume, vibrations, objectif de points).
+/// Écran Paramètres (musique de fond, effets sonores, volume, vibrations, objectif).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -18,6 +18,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final volumePct = (_sound.volume * 100).round();
+    final musicPct = (_sound.musicVolume * 100).round();
 
     return Scaffold(
       appBar: AppBar(title: const Text('Paramètres')),
@@ -27,6 +28,67 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Card(
             child: Column(
               children: [
+                SwitchListTile(
+                  title: const Text('Musique de fond'),
+                  subtitle: const Text(
+                    'Signature sonore douce en boucle pendant toute la session',
+                  ),
+                  value: _sound.musicEnabled,
+                  activeColor: AppTheme.vertProfond,
+                  onChanged: (val) async {
+                    await _sound.setMusicEnabled(val);
+                    if (mounted) setState(() {});
+                  },
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'Volume de la musique',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: AppTheme.vertProfond,
+                            ),
+                          ),
+                          Text(
+                            '$musicPct %',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.boisTable,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          const Icon(Icons.music_off,
+                              size: 20, color: AppTheme.texteDoux),
+                          Expanded(
+                            child: Slider(
+                              value: _sound.musicVolume,
+                              min: 0.0,
+                              max: 1.0,
+                              divisions: 20,
+                              activeColor: AppTheme.vertProfond,
+                              onChanged: (v) async {
+                                await _sound.setMusicVolume(v);
+                                if (mounted) setState(() {});
+                              },
+                            ),
+                          ),
+                          const Icon(Icons.music_note,
+                              size: 20, color: AppTheme.vertProfond),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
                 SwitchListTile(
                   title: const Text('Effets sonores'),
                   subtitle: const Text(
@@ -45,7 +107,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            'Volume des sons',
+                            'Volume des bruitages',
                             style: TextStyle(
                               fontWeight: FontWeight.w600,
                               color: AppTheme.vertProfond,
