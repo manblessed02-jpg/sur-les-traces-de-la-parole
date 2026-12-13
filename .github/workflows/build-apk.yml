@@ -44,31 +44,12 @@ jobs:
             fi
           done
 
-          if [ -f "android/build.gradle.kts" ]; then
-            cat << 'EOF' >> android/build.gradle.kts
-
-          subprojects {
-              pluginManager.withPlugin("com.android.library") {
-                  extensions.configure<com.android.build.gradle.LibraryExtension>("android") {
-                      compileSdk = 35
-                  }
-              }
-          }
-          EOF
-          elif [ -f "android/build.gradle" ]; then
-            cat << 'EOF' >> android/build.gradle
-
-          subprojects {
-              pluginManager.withPlugin('com.android.library') {
-                  android {
-                      compileSdkVersion 35
-                  }
-              }
-          }
-          EOF
-          fi
-
           flutter pub get
+
+          for F in $(find "$HOME" -path "*agora_rtc_engine*/android/build.gradle*" 2>/dev/null); do
+            sed -i 's/compileSdkVersion 31/compileSdkVersion 35/g; s/compileSdk 31/compileSdk 35/g' "$F"
+          done
+
           flutter test
           flutter build apk --release
 
