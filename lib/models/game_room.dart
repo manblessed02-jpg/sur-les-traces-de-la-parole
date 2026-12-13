@@ -66,6 +66,8 @@ class RoomPlayer {
 
 /// Représente une salle de jeu multijoueur synchronisée (Firestore / Serveur).
 class GameRoom {
+  static const int maxOnlineDurationMinutes = 30;
+
   final String roomCode;
   final String hostUid;
   RoomStatus status;
@@ -75,6 +77,10 @@ class GameRoom {
   int? lastDie2;
   int version;
   String lastActionMessage;
+  int? startedAtMs;
+  int? endsAtMs;
+  String? winnerUid;
+  Map<String, dynamic>? engineStateJson;
 
   GameRoom({
     required this.roomCode,
@@ -86,10 +92,25 @@ class GameRoom {
     this.lastDie2,
     this.version = 1,
     this.lastActionMessage = 'Salle créée. En attente de joueurs...',
+    this.startedAtMs,
+    this.endsAtMs,
+    this.winnerUid,
+    this.engineStateJson,
   }) : players = players ?? [];
 
   RoomPlayer? get currentTurnPlayer =>
       players.isEmpty ? null : players[currentTurnIndex % players.length];
+
+  RoomPlayer? get closestToObjectiveWinner {
+    if (players.isEmpty) return null;
+    final sorted = List<RoomPlayer>.from(players)
+      ..sort((a, b) {
+        final cmpPts = b.knowledgePoints.compareTo(a.knowledgePoints);
+        if (cmpPts != 0) return cmpPts;
+        return b.ownedTileIndices.length.compareTo(a.ownedTileIndices.length);
+      });
+    return sorted.first;
+  }
 
   Map<String, dynamic> toJson() => {
         'roomCode': roomCode,
@@ -101,10 +122,15 @@ class GameRoom {
         'lastDie2': lastDie2,
         'version': version,
         'lastActionMessage': lastActionMessage,
+        'startedAtMs': startedAtMs,
+        'endsAtMs': endsAtMs,
+        'winnerUid': winnerUid,
+        'engineStateJson': engineStateJson,
       };
 
   factory GameRoom.fromJson(Map<String, dynamic> json) {
     final statusStr = json['status'] as String? ?? 'waiting';
+    final rawEngine = json['engineStateJson'];
     return GameRoom(
       roomCode: json['roomCode'] as String,
       hostUid: json['hostUid'] as String,
@@ -120,6 +146,12 @@ class GameRoom {
       lastDie2: (json['lastDie2'] as num?)?.toInt(),
       version: (json['version'] as num?)?.toInt() ?? 1,
       lastActionMessage: json['lastActionMessage'] as String? ?? '',
+      startedAtMs: (json['startedAtMs'] as num?)?.toInt(),
+      endsAtMs: (json['endsAtMs'] as num?)?.toInt(),
+      winnerUid: json['winnerUid'] as String?,
+      engineStateJson: rawEngine is Map
+          ? Map<String, dynamic>.from(rawEngine)
+          : null,
     );
   }
 }
