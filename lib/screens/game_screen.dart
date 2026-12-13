@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../engine/ai_controller.dart';
 import '../engine/game_engine.dart';
 import '../models/biblical_card.dart';
 import '../models/board_tile.dart';
+import '../models/game_room.dart';
 import '../models/player.dart';
+import '../services/agora_video_service.dart';
+import '../services/multiplayer_service.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
@@ -19,6 +24,10 @@ class GameScreen extends StatefulWidget {
   final GameRuleMode ruleMode;
   final DifficultyLevel? difficultyFilter;
   final Map<String, dynamic>? savedEngineJson;
+  final String? onlineRoomCode;
+  final String? localUserId;
+  final MultiplayerService? multiplayerService;
+  final int? onlineEndsAtMs;
 
   const GameScreen({
     super.key,
@@ -26,6 +35,10 @@ class GameScreen extends StatefulWidget {
     this.ruleMode = GameRuleMode.competition,
     this.difficultyFilter,
     this.savedEngineJson,
+    this.onlineRoomCode,
+    this.localUserId,
+    this.multiplayerService,
+    this.onlineEndsAtMs,
   });
 
   @override
@@ -33,7 +46,7 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
-  late final GameEngine _engine;
+  late GameEngine _engine;
   final AiController _aiController = AiController();
   final _sound = SoundService.instance;
   final _storage = StorageService.instance;
@@ -43,6 +56,22 @@ class _GameScreenState extends State<GameScreen> {
   bool _isPaused = false;
   int _displayDie1 = 1;
   int _displayDie2 = 1;
+
+  // Mode en ligne (vidéo Agora + limite 30 min)
+  AgoraVideoService? _videoService;
+  StreamSubscription<GameRoom>? _roomSub;
+  Timer? _countdownTimer;
+  int? _endsAtMs;
+  int _remainingSeconds = GameRoom.maxOnlineDurationMinutes * 60;
+  bool _fiveMinAlertShown = false;
+  bool _onlineEndedByTimeout = false;
+  int _lastSyncedVersion = 0;
+
+  bool get _isOnline =>
+      widget.onlineRoomCode != null && widget.multiplayerService != null;
+
+  bool get _isMyOnlineTurn =>
+      !_isOnline || _engine.currentPlayer.id == widget.localUserId;
 
   @override
   void initState() {
@@ -56,19 +85,187 @@ class _GameScreenState extends State<GameScreen> {
         ruleMode: widget.ruleMode,
         difficultyFilter: widget.difficultyFilter,
       );
-      _storage.saveActiveGame(_engine.toJson());
+      if (!_isOnline) {
+        _storage.saveActiveGame(_engine.toJson());
+      }
     }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _checkAiTurn());
+
+    if (_isOnline) {
+      _initOnlineSession();
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _checkAiTurn());
+    }
+  }
+
+  void _initOnlineSession() {
+    _endsAtMs = widget.onlineEndsAtMs ??
+        (DateTime.now().millisecondsSinceEpoch +
+            GameRoom.maxOnlineDurationMinutes * 60 * 1000);
+
+    _videoService = AgoraVideoService()..joinChannel(widget.onlineRoomCode!);
+
+    _roomSub = widget.multiplayerService!
+        .watchRoom(widget.onlineRoomCode!)
+        .listen((room) {
+      if (!mounted) return;
+      if (room.endsAtMs != null) {
+        _endsAtMs = room.endsAtMs;
+      }
+      if (room.engineStateJson != null && room.version > _lastSyncedVersion) {
+        _lastSyncedVersion = room.version;
+        setState(() {
+          _engine = GameEngine.fromJson(room.engineStateJson!);
+          if (room.lastDie1 != null) _displayDie1 = room.lastDie1!;
+          if (room.lastDie2 != null) _displayDie2 = room.lastDie2!;
+        });
+      }
+      if (room.status == RoomStatus.finished && !_onlineEndedByTimeout) {
+        _handleOnlineTimeoutEnd(alreadyFinishedInRoom: true);
+      }
+    });
+
+    _countdownTimer =
+        Timer.periodic(const Duration(seconds: 1), (_) => _tickOnlineTimer());
+  }
+
+  void _tickOnlineTimer() {
+    if (!mounted || _endsAtMs == null || _onlineEndedByTimeout) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rem = ((_endsAtMs! - now) / 1000).ceil().clamp(0, 3600);
+    setState(() => _remainingSeconds = rem);
+
+    // Signal à 5 minutes de la fin (300 secondes)
+    if (rem <= 300 && rem > 0 && !_fiveMinAlertShown) {
+      _fiveMinAlertShown = true;
+      _sound.playDiceLand();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Attention : il reste 5 minutes avant la fin de la session en ligne !',
+          ),
+          backgroundColor: AppTheme.bordeaux,
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
+
+    // Fin de session à 00:00 -> le joueur le plus proche de l'objectif gagne
+    if (rem <= 0) {
+      _handleOnlineTimeoutEnd();
+    }
+  }
+
+  Future<void> _handleOnlineTimeoutEnd({
+    bool alreadyFinishedInRoom = false,
+  }) async {
+    if (_onlineEndedByTimeout) return;
+    _onlineEndedByTimeout = true;
+    _countdownTimer?.cancel();
+    await _videoService?.leaveAndDispose();
+
+    final sorted = List<Player>.from(_engine.players)
+      ..sort((a, b) {
+        final cmpPts = b.knowledgePoints.compareTo(a.knowledgePoints);
+        if (cmpPts != 0) return cmpPts;
+        return b.ownedTileIndices.length.compareTo(a.ownedTileIndices.length);
+      });
+    final closestWinner = sorted.first;
+
+    if (!alreadyFinishedInRoom && _isOnline) {
+      await widget.multiplayerService!.finishRoomByTimeout(
+        roomCode: widget.onlineRoomCode!,
+        winnerUid: closestWinner.id,
+        message:
+            'Temps écoulé (30 min) ! ${closestWinner.nom} gagne avec ${closestWinner.knowledgePoints} pts.',
+      );
+    }
+
+    if (!mounted) return;
+    _sound.playVictory();
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        backgroundColor: AppTheme.ivoire,
+        title: const Text(
+          'Fin de session (30 min)',
+          style: TextStyle(
+            color: AppTheme.vertProfond,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(closestWinner.pawn.icon,
+                size: 48, color: closestWinner.pawn.color),
+            const SizedBox(height: 10),
+            Text(
+              '${closestWinner.nom} est le plus proche de l\'objectif (${closestWinner.knowledgePoints} / ${_engine.victoryTargetPoints} pts) et remporte la partie !',
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(fontSize: 15.5, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 12),
+            ...sorted.map(
+              (p) => ListTile(
+                dense: true,
+                leading: Icon(p.pawn.icon, color: p.pawn.color),
+                title: Text(p.nom),
+                subtitle: Text('${p.ownedTileIndices.length} domaines'),
+                trailing: Text(
+                  '${p.knowledgePoints} pts',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.of(context).pop();
+              Navigator.of(context).pop();
+            },
+            child: const Text('Quitter la salle'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _countdownTimer?.cancel();
+    _roomSub?.cancel();
+    _videoService?.leaveAndDispose();
+    super.dispose();
+  }
+
+  String _formatMmSs(int totalSeconds) {
+    final m = (totalSeconds ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
   }
 
   void _autoSave() {
+    if (_isOnline) {
+      widget.multiplayerService!.syncEngineState(
+        roomCode: widget.onlineRoomCode!,
+        engineJson: _engine.toJson(),
+        die1: _displayDie1,
+        die2: _displayDie2,
+        nextTurnIndex: _engine.currentPlayerIndex,
+      );
+      return;
+    }
     if (!_engine.isGameOver) {
       _storage.saveActiveGame(_engine.toJson());
     }
   }
 
   void _checkAiTurn() {
-    if (!mounted || _engine.isGameOver || _isPaused) return;
+    if (_isOnline || !mounted || _engine.isGameOver || _isPaused) return;
     if (_engine.currentPlayer.isAi && !_isAiBusy) {
       _runAiTurn();
     }
@@ -240,7 +437,8 @@ class _GameScreenState extends State<GameScreen> {
         _isAnimatingMove ||
         _isAiBusy ||
         _isPaused ||
-        _engine.isGameOver) {
+        _engine.isGameOver ||
+        !_isMyOnlineTurn) {
       return;
     }
     if (_engine.currentPlayer.isAi) return;
@@ -290,6 +488,7 @@ class _GameScreenState extends State<GameScreen> {
 
     if (!mounted) return;
     if (_engine.isGameOver) {
+      _autoSave();
       await _showVictoryDialog();
       return;
     }
@@ -679,6 +878,9 @@ class _GameScreenState extends State<GameScreen> {
     final winner = _engine.winner;
     if (winner == null) return;
 
+    await _videoService?.leaveAndDispose();
+    _countdownTimer?.cancel();
+
     _sound.playVictory();
     final isCoop = _engine.collectiveVictory;
     _storage.recordGameFinished(
@@ -689,6 +891,7 @@ class _GameScreenState extends State<GameScreen> {
       playerNames: _engine.players.map((p) => p.nom).toList(),
     );
 
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -872,6 +1075,8 @@ class _GameScreenState extends State<GameScreen> {
         child: Column(
           children: [
             _buildScoreHeader(active),
+            if (_isOnline && _videoService != null)
+              AgoraVideoStrip(videoService: _videoService!),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(8),
@@ -894,6 +1099,7 @@ class _GameScreenState extends State<GameScreen> {
   Widget _buildScoreHeader(Player active) {
     final isCoop = _engine.ruleMode == GameRuleMode.cooperation;
     final collectiveGoal = _engine.victoryTargetPoints * _engine.players.length;
+    final showProminentCountdown = _isOnline && _remainingSeconds <= 120;
 
     return Container(
       color: AppTheme.blancCasse,
@@ -914,6 +1120,35 @@ class _GameScreenState extends State<GameScreen> {
                   ),
                 ),
               ),
+              if (_isOnline)
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: showProminentCountdown
+                        ? AppTheme.bordeaux
+                        : (_remainingSeconds <= 300
+                            ? Colors.orange.shade800
+                            : AppTheme.vertProfond),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.timer, size: 13, color: Colors.white),
+                      const SizedBox(width: 4),
+                      Text(
+                        _formatMmSs(_remainingSeconds),
+                        style: TextStyle(
+                          fontSize: showProminentCountdown ? 14 : 12,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               Text(
                 isCoop
                     ? 'Équipe : ${_engine.totalCollectivePoints}/$collectiveGoal pts'
@@ -975,8 +1210,12 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Widget _buildControlsBar(Player active) {
-    final disabled =
-        _isRolling || _isAnimatingMove || _isAiBusy || _isPaused || active.isAi;
+    final disabled = _isRolling ||
+        _isAnimatingMove ||
+        _isAiBusy ||
+        _isPaused ||
+        active.isAi ||
+        !_isMyOnlineTurn;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -1002,9 +1241,13 @@ class _GameScreenState extends State<GameScreen> {
               label: Text(
                 active.isAi
                     ? 'Tour de l\'IA...'
-                    : (_isRolling
-                        ? 'Lancer...'
-                        : (_isAnimatingMove ? 'Déplacement...' : 'LANCER LES DÉS')),
+                    : (!_isMyOnlineTurn
+                        ? 'Tour de ${active.nom}...'
+                        : (_isRolling
+                            ? 'Lancer...'
+                            : (_isAnimatingMove
+                                ? 'Déplacement...'
+                                : 'LANCER LES DÉS'))),
                 textAlign: TextAlign.center,
               ),
             ),
