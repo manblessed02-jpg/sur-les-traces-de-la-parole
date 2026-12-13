@@ -1,7 +1,7 @@
 name: sur_les_traces_de_la_parole
 description: "Sur les traces de la Parole — Jeu de société biblique numérique inspiré du Monopoly."
 publish_to: "none"
-version: 0.3.0+6
+version: 0.4.0+7
 
 environment:
   sdk: ">=3.2.0 <4.0.0"
@@ -11,6 +11,11 @@ dependencies:
     sdk: flutter
   cupertino_icons: ^1.0.6
   audioplayers: ^6.1.0
+  firebase_core: ">=3.8.0 <6.0.0"
+  cloud_firestore: ">=5.5.0 <8.0.0"
+  agora_rtc_engine: ^6.5.0
+  permission_handler: ^11.3.1
+  http: ^1.2.2
 
 dev_dependencies:
   flutter_test:
