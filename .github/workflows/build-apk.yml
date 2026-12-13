@@ -72,7 +72,7 @@ jobs:
               with open(gfile, "w", encoding="utf-8") as f:
                 f.write(g2)
 
-          # 3. Forcer compileSdk 35 sur le plugin agora_rtc_engine
+          # 3. Forcer compileSdk 35 sur agora_rtc_engine et iris_method_channel
           roots = {
             os.environ.get("PUB_CACHE", ""),
             os.environ.get("HOME", ""),
@@ -82,17 +82,18 @@ jobs:
           for root in roots:
             if not root:
               continue
-            for path in glob.glob(os.path.join(root, "**/agora_rtc_engine*/android/build.gradle*"), recursive=True):
-              with open(path, "r", encoding="utf-8") as f:
-                txt = f.read()
-              if path.endswith(".kts"):
-                patch = "\nandroid {\n    compileSdk = 35\n}\n"
-              else:
-                patch = "\nandroid {\n    compileSdkVersion 35\n}\n"
-              if "compileSdkVersion 35" not in txt and "compileSdk = 35" not in txt:
-                with open(path, "w", encoding="utf-8") as f:
-                  f.write(txt + patch)
-              print("Agora patched:", path)
+            for pkg in ("agora_rtc_engine*", "iris_method_channel*"):
+              for path in glob.glob(os.path.join(root, f"**/{pkg}/android/build.gradle*"), recursive=True):
+                with open(path, "r", encoding="utf-8") as f:
+                  txt = f.read()
+                if path.endswith(".kts"):
+                  patch = "\nandroid {\n    compileSdk = 35\n}\n"
+                else:
+                  patch = "\nandroid {\n    compileSdkVersion 35\n}\n"
+                if "compileSdkVersion 35" not in txt and "compileSdk = 35" not in txt:
+                  with open(path, "w", encoding="utf-8") as f:
+                    f.write(txt + patch)
+                print("Patched:", path)
           PYEOF
 
           flutter build apk --release
