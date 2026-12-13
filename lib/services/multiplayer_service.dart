@@ -53,10 +53,6 @@ class FirestoreMultiplayerService implements MultiplayerService {
     ).join();
   }
 
-  DocumentReference> _roomDoc(String roomCode) {
-    return _db.collection('rooms').doc(roomCode.trim().toUpperCase());
-  }
-
   @override
   Future<GameRoom> createRoom(UserProfile host) async {
     final code = _generateCode();
@@ -71,14 +67,14 @@ class FirestoreMultiplayerService implements MultiplayerService {
         ),
       ],
     );
-    await _roomDoc(code).set(room.toJson());
+    await _db.collection('rooms').doc(code).set(room.toJson());
     return room;
   }
 
   @override
   Future<GameRoom> joinRoom(String roomCode, UserProfile player) async {
     final normalized = roomCode.trim().toUpperCase();
-    final docRef = _roomDoc(normalized);
+    final docRef = _db.collection('rooms').doc(normalized);
 
     return _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
@@ -123,7 +119,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
   @override
   Future<GameRoom> reconnectToRoom(String roomCode, String uid) async {
     final normalized = roomCode.trim().toUpperCase();
-    final docRef = _roomDoc(normalized);
+    final docRef = _db.collection('rooms').doc(normalized);
     return _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) {
@@ -144,7 +140,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
 
   @override
   Future<void> markDisconnected(String roomCode, String uid) async {
-    final docRef = _roomDoc(roomCode);
+    final docRef = _db.collection('rooms').doc(roomCode.trim().toUpperCase());
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) return;
@@ -162,7 +158,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
 
   @override
   Future<void> startGame(String roomCode, String hostUid) async {
-    final docRef = _roomDoc(roomCode);
+    final docRef = _db.collection('rooms').doc(roomCode.trim().toUpperCase());
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) {
@@ -194,7 +190,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
     required String uid,
     required int expectedVersion,
   }) async {
-    final docRef = _roomDoc(roomCode);
+    final docRef = _db.collection('rooms').doc(roomCode.trim().toUpperCase());
     return _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) {
@@ -240,7 +236,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
     required int nextTurnIndex,
     String? actionMessage,
   }) async {
-    final docRef = _roomDoc(roomCode);
+    final docRef = _db.collection('rooms').doc(roomCode.trim().toUpperCase());
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) return;
@@ -263,7 +259,7 @@ class FirestoreMultiplayerService implements MultiplayerService {
     required String winnerUid,
     required String message,
   }) async {
-    final docRef = _roomDoc(roomCode);
+    final docRef = _db.collection('rooms').doc(roomCode.trim().toUpperCase());
     await _db.runTransaction((tx) async {
       final snap = await tx.get(docRef);
       if (!snap.exists || snap.data() == null) return;
@@ -279,7 +275,11 @@ class FirestoreMultiplayerService implements MultiplayerService {
 
   @override
   Stream<GameRoom> watchRoom(String roomCode) {
-    return _roomDoc(roomCode).snapshots().map((snap) {
+    return _db
+        .collection('rooms')
+        .doc(roomCode.trim().toUpperCase())
+        .snapshots()
+        .map((snap) {
       if (!snap.exists || snap.data() == null) {
         throw StateError('Salle introuvable.');
       }
