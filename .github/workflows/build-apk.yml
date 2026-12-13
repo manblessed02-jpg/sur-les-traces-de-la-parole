@@ -28,6 +28,9 @@ jobs:
 
       - name: Préparer le projet Android
         run: |
+          flutter pub get
+          flutter test
+
           flutter create . --platforms=android
           if [ -f google-services.json ]; then
             cp google-services.json android/app/google-services.json
@@ -68,38 +71,30 @@ jobs:
             if g2 != g:
               with open(gfile, "w", encoding="utf-8") as f:
                 f.write(g2)
-          PYEOF
 
-          flutter pub get
-
-          # 3. Forcer compileSdk 35 sur agora_rtc_engine dans le cache Pub
-          python3 - << 'PYEOF'
-          import os, glob, re
-          roots = set()
-          for var in ("PUB_CACHE", "HOME"):
-            val = os.environ.get(var)
-            if val:
-              roots.add(val)
-          roots.add("/home/runner/.pub-cache")
-          roots.add("/root/.pub-cache")
-
-          patched = 0
+          # 3. Forcer compileSdk 35 sur le plugin agora_rtc_engine
+          roots = {
+            os.environ.get("PUB_CACHE", ""),
+            os.environ.get("HOME", ""),
+            "/home/runner/.pub-cache",
+            "/root/.pub-cache",
+          }
           for root in roots:
-            for path in glob.glob(os.path.join(root, "**/agora_rtc_engine*/**/build.gradle*"), recursive=True):
+            if not root:
+              continue
+            for path in glob.glob(os.path.join(root, "**/agora_rtc_engine*/android/build.gradle*"), recursive=True):
               with open(path, "r", encoding="utf-8") as f:
                 txt = f.read()
-              new_txt = re.sub(r"(compileSdkVersion\s*\(?\s*)\d+", r"\g<1>35", txt)
-              new_txt = re.sub(r"(compileSdk\s*(?:=|\()\s*)\d+", r"\g<1>35", new_txt)
-              new_txt = re.sub(r"(compileSdk\s+)\d+", r"\g<1>35", new_txt)
-              if new_txt != txt:
+              if path.endswith(".kts"):
+                patch = "\nandroid {\n    compileSdk = 35\n}\n"
+              else:
+                patch = "\nandroid {\n    compileSdkVersion 35\n}\n"
+              if "compileSdkVersion 35" not in txt and "compileSdk = 35" not in txt:
                 with open(path, "w", encoding="utf-8") as f:
-                  f.write(new_txt)
-                print("Patched:", path)
-                patched += 1
-          print("Total Agora files patched:", patched)
+                  f.write(txt + patch)
+              print("Agora patched:", path)
           PYEOF
 
-          flutter test
           flutter build apk --release
 
       - name: Publier le fichier APK téléchargeable
