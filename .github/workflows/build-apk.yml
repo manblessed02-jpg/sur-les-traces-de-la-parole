@@ -32,6 +32,18 @@ jobs:
             cd sur_les_traces_de_la_parole
           fi
           flutter create . --platforms=android && rm -f test/widget_test.dart
+
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          PERMS='    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.BLUETOOTH"/>'
+          sed -i "s|<application|$PERMS\n    <application|" "$MANIFEST"
+
+          for GF in android/app/build.gradle android/app/build.gradle.kts; do
+            if [ -f "$GF" ]; then
+              sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' "$GF"
+              sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' "$GF"
+            fi
+          done
+
           flutter pub get
           flutter test
           flutter build apk --release
