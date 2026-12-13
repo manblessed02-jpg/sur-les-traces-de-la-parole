@@ -53,8 +53,9 @@ class FirestoreMultiplayerService implements MultiplayerService {
     ).join();
   }
 
-  DocumentReference> _roomDoc(String roomCode) =>
-      _db.collection('rooms').doc(roomCode.trim().toUpperCase());
+  DocumentReference> _roomDoc(String roomCode) {
+    return _db.collection('rooms').doc(roomCode.trim().toUpperCase());
+  }
 
   @override
   Future<GameRoom> createRoom(UserProfile host) async {
