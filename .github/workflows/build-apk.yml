@@ -1,13 +1,13 @@
-name: Compiler APK Android (Gratuit)
+name: Générer l'APK Android
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
-  build_apk:
-    name: Générer l'APK Android
+  build:
+    name: Compiler APK Android (Gratuit)
     runs-on: ubuntu-latest
 
     steps:
@@ -17,38 +17,87 @@ jobs:
       - name: Installer Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: zulu
+          distribution: 'temurin'
           java-version: '17'
 
       - name: Installer Flutter
         uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          channel: 'stable'
           cache: true
 
       - name: Préparer le projet Android
         run: |
-          if [ -d "sur_les_traces_de_la_parole" ]; then
-            cd sur_les_traces_de_la_parole
+          flutter create . --platforms=android
+          if [ -f google-services.json ]; then
+            cp google-services.json android/app/google-services.json
           fi
-          flutter create . --platforms=android && rm -f test/widget_test.dart
 
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          PERMS='    <uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.CAMERA"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n    <uses-permission android:name="android.permission.BLUETOOTH"/>'
-          sed -i "s|<application|$PERMS\n    <application|" "$MANIFEST"
+          python3 - << 'PYEOF'
+          import os, re, glob
 
-          for GF in android/app/build.gradle android/app/build.gradle.kts; do
-            if [ -f "$GF" ]; then
-              sed -i 's/minSdk = flutter.minSdkVersion/minSdk = 23/g' "$GF"
-              sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' "$GF"
-            fi
-          done
+          # 1. Permissions Android pour Agora (audio/vidéo) et Internet
+          manifest_path = "android/app/src/main/AndroidManifest.xml"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+            manifest = f.read()
+
+          perms = [
+            "android.permission.INTERNET",
+            "android.permission.CAMERA",
+            "android.permission.RECORD_AUDIO",
+            "android.permission.MODIFY_AUDIO_SETTINGS",
+            "android.permission.BLUETOOTH",
+          ]
+          inject = ""
+          for p in perms:
+            if p not in manifest:
+              inject += f'    <uses-permission android:name="{p}" />\n'
+          if inject:
+            manifest = manifest.replace("<application", inject + "    <application", 1)
+            with open(manifest_path, "w", encoding="utf-8") as f:
+              f.write(manifest)
+
+          # 2. minSdk 23 dans android/app/build.gradle(.kts)
+          for gfile in glob.glob("android/app/build.gradle*"):
+            with open(gfile, "r", encoding="utf-8") as f:
+              g = f.read()
+            g2 = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", g)
+            g2 = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", g2)
+            g2 = re.sub(r"(minSdkVersion\s+)\d+", r"\g<1>23", g2)
+            g2 = re.sub(r"(minSdk\s*=\s*)\d+", r"\g<1>23", g2)
+            if g2 != g:
+              with open(gfile, "w", encoding="utf-8") as f:
+                f.write(g2)
+          PYEOF
 
           flutter pub get
 
-          for F in $(find "$HOME" -path "*agora_rtc_engine*/android/build.gradle*" 2>/dev/null); do
-            sed -i 's/compileSdkVersion 31/compileSdkVersion 35/g; s/compileSdk 31/compileSdk 35/g' "$F"
-          done
+          # 3. Forcer compileSdk 35 sur agora_rtc_engine dans le cache Pub
+          python3 - << 'PYEOF'
+          import os, glob, re
+          roots = set()
+          for var in ("PUB_CACHE", "HOME"):
+            val = os.environ.get(var)
+            if val:
+              roots.add(val)
+          roots.add("/home/runner/.pub-cache")
+          roots.add("/root/.pub-cache")
+
+          patched = 0
+          for root in roots:
+            for path in glob.glob(os.path.join(root, "**/agora_rtc_engine*/**/build.gradle*"), recursive=True):
+              with open(path, "r", encoding="utf-8") as f:
+                txt = f.read()
+              new_txt = re.sub(r"(compileSdkVersion\s*\(?\s*)\d+", r"\g<1>35", txt)
+              new_txt = re.sub(r"(compileSdk\s*(?:=|\()\s*)\d+", r"\g<1>35", new_txt)
+              new_txt = re.sub(r"(compileSdk\s+)\d+", r"\g<1>35", new_txt)
+              if new_txt != txt:
+                with open(path, "w", encoding="utf-8") as f:
+                  f.write(new_txt)
+                print("Patched:", path)
+                patched += 1
+          print("Total Agora files patched:", patched)
+          PYEOF
 
           flutter test
           flutter build apk --release
@@ -57,6 +106,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sur-les-traces-de-la-parole-apk
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            sur_les_traces_de_la_parole/build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/app-release.apk
