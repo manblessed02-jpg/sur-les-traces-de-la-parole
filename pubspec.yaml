@@ -27,6 +27,7 @@ flutter:
   assets:
     - assets/images/home_banner.jpg
     - assets/images/board_bg.jpg
+    - assets/sounds/theme_fond.mp3
     - assets/sounds/dice_roll.wav
     - assets/sounds/dice_land.wav
     - assets/sounds/pawn_step.wav
