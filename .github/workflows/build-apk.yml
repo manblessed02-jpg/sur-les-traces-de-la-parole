@@ -37,7 +37,7 @@ jobs:
           fi
 
           python3 - << 'PYEOF'
-          import os, re, glob, subprocess, shutil, sys
+          import os, re, glob
 
           # 1. Permissions Android pour Agora (audio/vidéo) et Internet
           manifest_path = "android/app/src/main/AndroidManifest.xml"
@@ -94,36 +94,18 @@ jobs:
                   with open(path, "w", encoding="utf-8") as f:
                     f.write(txt + patch)
                 print("Patched:", path)
-
-          # 4. Générer les icônes Android depuis assets/images/app_logo.png
-          if os.path.isfile("assets/images/app_logo.png"):
-            sizes = {
-              "mipmap-mdpi": 48,
-              "mipmap-hdpi": 72,
-              "mipmap-xhdpi": 96,
-              "mipmap-xxhdpi": 144,
-              "mipmap-xxxhdpi": 192,
-            }
-            if shutil.which("ffmpeg"):
-              for folder, sz in sizes.items():
-                out_icon = os.path.join("android/app/src/main/res", folder, "ic_launcher.png")
-                if os.path.isdir(os.path.dirname(out_icon)):
-                  subprocess.run(
-                    ["ffmpeg", "-y", "-i", "assets/images/app_logo.png", "-vf", f"scale={sz}:{sz}", out_icon],
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                  )
-            else:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "--break-system-packages", "-q", "pillow"])
-              from PIL import Image
-              src = Image.open("assets/images/app_logo.png").convert("RGBA")
-              for folder, sz in sizes.items():
-                out_icon = os.path.join("android/app/src/main/res", folder, "ic_launcher.png")
-                if os.path.isdir(os.path.dirname(out_icon)):
-                  src.resize((sz, sz), Image.Resampling.LANCZOS).save(out_icon, "PNG")
-            print("Android launcher icons updated from app_logo.png")
           PYEOF
+
+          if [ -f assets/images/app_logo.png ]; then
+            if ! command -v convert >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            fi
+            convert assets/images/app_logo.png -resize 48x48 android/app/src/main/res/mipmap-mdpi/ic_launcher.png
+            convert assets/images/app_logo.png -resize 72x72 android/app/src/main/res/mipmap-hdpi/ic_launcher.png
+            convert assets/images/app_logo.png -resize 96x96 android/app/src/main/res/mipmap-xhdpi/ic_launcher.png
+            convert assets/images/app_logo.png -resize 144x144 android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png
+            convert assets/images/app_logo.png -resize 192x192 android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          fi
 
           flutter build apk --release
 
