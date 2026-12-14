@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: Compiler APK Android (Gratuit)
@@ -114,3 +117,20 @@ jobs:
         with:
           name: sur-les-traces-de-la-parole-apk
           path: build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Remplacer l'APK dans la Release 0.3.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release list --limit 20 --json tagName -q '.[] | select(.tagName | test("0\\.3\\.0")) | .tagName' | head -n 1)
+          if [ -z "$TAG" ]; then
+            echo "Aucune release 0.3.0 trouvée"
+            exit 1
+          fi
+          ASSET_NAME=$(gh release view "$TAG" --json assets -q '.assets[] | select(.name | endswith(".apk")) | .name' | head -n 1)
+          if [ -z "$ASSET_NAME" ]; then
+            ASSET_NAME="app-release.apk"
+          fi
+          cp build/app/outputs/flutter-apk/app-release.apk "$ASSET_NAME"
+          gh release upload "$TAG" "$ASSET_NAME" --clobber
+          echo "Release $TAG mise à jour avec $ASSET_NAME"
