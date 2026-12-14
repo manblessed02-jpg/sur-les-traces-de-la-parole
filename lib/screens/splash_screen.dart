@@ -56,9 +56,9 @@ class _SplashScreenState extends State<SplashScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(6),
                     decoration: BoxDecoration(
-                      color: AppTheme.ivoire,
+                      color: Colors.white,
                       shape: BoxShape.circle,
                       border: Border.all(color: AppTheme.orDoux, width: 3.5),
                       boxShadow: [
@@ -69,10 +69,13 @@ class _SplashScreenState extends State<SplashScreen>
                         ),
                       ],
                     ),
-                    child: const Icon(
-                      Icons.menu_book_rounded,
-                      size: 72,
-                      color: AppTheme.vertProfond,
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/app_logo.png',
+                        width: 108,
+                        height: 108,
+                        fit: BoxFit.cover,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 22),
