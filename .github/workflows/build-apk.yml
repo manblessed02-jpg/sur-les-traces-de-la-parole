@@ -37,7 +37,7 @@ jobs:
           fi
 
           python3 - << 'PYEOF'
-          import os, re, glob, subprocess, sys
+          import os, re, glob, subprocess, shutil, sys
 
           # 1. Permissions Android pour Agora (audio/vidéo) et Internet
           manifest_path = "android/app/src/main/AndroidManifest.xml"
@@ -97,11 +97,6 @@ jobs:
 
           # 4. Générer les icônes Android depuis assets/images/app_logo.png
           if os.path.isfile("assets/images/app_logo.png"):
-            try:
-              from PIL import Image
-            except ImportError:
-              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pillow"])
-              from PIL import Image
             sizes = {
               "mipmap-mdpi": 48,
               "mipmap-hdpi": 72,
@@ -109,11 +104,24 @@ jobs:
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
             }
-            src = Image.open("assets/images/app_logo.png").convert("RGBA")
-            for folder, sz in sizes.items():
-              out_icon = os.path.join("android/app/src/main/res", folder, "ic_launcher.png")
-              if os.path.isdir(os.path.dirname(out_icon)):
-                src.resize((sz, sz), Image.Resampling.LANCZOS).save(out_icon, "PNG")
+            if shutil.which("ffmpeg"):
+              for folder, sz in sizes.items():
+                out_icon = os.path.join("android/app/src/main/res", folder, "ic_launcher.png")
+                if os.path.isdir(os.path.dirname(out_icon)):
+                  subprocess.run(
+                    ["ffmpeg", "-y", "-i", "assets/images/app_logo.png", "-vf", f"scale={sz}:{sz}", out_icon],
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                  )
+            else:
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "--break-system-packages", "-q", "pillow"])
+              from PIL import Image
+              src = Image.open("assets/images/app_logo.png").convert("RGBA")
+              for folder, sz in sizes.items():
+                out_icon = os.path.join("android/app/src/main/res", folder, "ic_launcher.png")
+                if os.path.isdir(os.path.dirname(out_icon)):
+                  src.resize((sz, sz), Image.Resampling.LANCZOS).save(out_icon, "PNG")
             print("Android launcher icons updated from app_logo.png")
           PYEOF
 
