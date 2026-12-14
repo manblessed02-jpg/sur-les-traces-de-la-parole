@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../data/cards_data.dart';
+import '../services/sound_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
 import 'bible_reader_screen.dart';
@@ -36,6 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final hasSaved = _storage.hasSavedGame();
+    final musicOn = SoundService.instance.musicEnabled;
 
     return Scaffold(
       backgroundColor: AppTheme.ivoire,
@@ -65,57 +67,103 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 foregroundDecoration: null,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.42),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: AppTheme.ivoire,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: AppTheme.bordureCarmin, width: 3.5),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.35),
-                              blurRadius: 14,
-                              offset: const Offset(0, 5),
+                child: Stack(
+                  children: [
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 14),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.42),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Column(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: AppTheme.ivoire,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                  color: AppTheme.bordureCarmin, width: 3.5),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withOpacity(0.35),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 5),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.menu_book_rounded,
-                          size: 52,
-                          color: AppTheme.boisTable,
+                            child: ClipOval(
+                              child: Image.asset(
+                                'assets/images/app_logo.png',
+                                width: 76,
+                                height: 76,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'SUR LES TRACES\nDE LA PAROLE',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 25,
+                              fontWeight: FontWeight.w900,
+                              color: AppTheme.ivoire,
+                              letterSpacing: 1.1,
+                              height: 1.15,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black87,
+                                  blurRadius: 8,
+                                  offset: Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Tooltip(
+                        message: musicOn
+                            ? 'Couper la musique'
+                            : 'Activer la musique',
+                        child: Material(
+                          color: Colors.black.withOpacity(0.45),
+                          shape: CircleBorder(
+                            side: BorderSide(
+                              color: AppTheme.orDoux.withOpacity(0.75),
+                              width: 1.2,
+                            ),
+                          ),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () async {
+                              await SoundService.instance
+                                  .setMusicEnabled(!musicOn);
+                              if (mounted) setState(() {});
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.all(8),
+                              child: Icon(
+                                musicOn
+                                    ? Icons.music_note_rounded
+                                    : Icons.music_off_rounded,
+                                size: 20,
+                                color: musicOn
+                                    ? AppTheme.orClair
+                                    : AppTheme.ivoire.withOpacity(0.7),
+                              ),
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'SUR LES TRACES\nDE LA PAROLE',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 25,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.ivoire,
-                          letterSpacing: 1.1,
-                          height: 1.15,
-                          shadows: [
-                            Shadow(
-                              color: Colors.black87,
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
               Padding(
