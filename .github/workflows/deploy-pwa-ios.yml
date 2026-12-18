@@ -1,0 +1,110 @@
+name: Déployer la PWA iOS (GitHub Pages)
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    name: Compiler & Publier la PWA Web / iOS
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Préparer la version Web / iOS PWA
+        run: |
+          flutter pub get
+          flutter create . --platforms=web
+
+          # Générer les icônes PWA / iPhone depuis le vrai logo du jeu
+          if [ -f assets/images/app_logo.png ]; then
+            if ! command -v convert >/dev/null 2>&1; then
+              sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick
+            fi
+            mkdir -p web/icons
+            convert assets/images/app_logo.png -resize 192x192 web/icons/Icon-192.png
+            convert assets/images/app_logo.png -resize 512x512 web/icons/Icon-512.png
+            convert assets/images/app_logo.png -resize 192x192 web/icons/Icon-maskable-192.png
+            convert assets/images/app_logo.png -resize 512x512 web/icons/Icon-maskable-512.png
+            convert assets/images/app_logo.png -resize 64x64 web/favicon.png
+          fi
+
+          # Personnaliser manifest.json et index.html pour iPhone / iPad Safari
+          python3 - << 'PYEOF'
+          import json
+
+          manifest_path = "web/manifest.json"
+          with open(manifest_path, "r", encoding="utf-8") as f:
+              manifest = json.load(f)
+
+          manifest["name"] = "Sur les traces de la Parole"
+          manifest["short_name"] = "Traces Parole"
+          manifest["description"] = "Jeu de société biblique numérique."
+          manifest["display"] = "standalone"
+          manifest["orientation"] = "portrait-primary"
+          manifest["background_color"] = "#173F35"
+          manifest["theme_color"] = "#173F35"
+          manifest["lang"] = "fr"
+
+          with open(manifest_path, "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+
+          index_path = "web/index.html"
+          with open(index_path, "r", encoding="utf-8") as f:
+              html = f.read()
+
+          html = html.replace(
+              '<meta name="apple-mobile-web-app-title" content="sur_les_traces_de_la_parole">',
+              '<meta name="apple-mobile-web-app-title" content="Traces Parole">'
+          )
+          html = html.replace(
+              '<title>sur_les_traces_de_la_parole</title>',
+              '<title>Sur les traces de la Parole</title>'
+          )
+          if 'mobile-web-app-capable' not in html:
+              html = html.replace(
+                  '</head>',
+                  '  <meta name="mobile-web-app-capable" content="yes">\n'
+                  '  <meta name="apple-mobile-web-app-capable" content="yes">\n'
+                  '  <meta name="theme-color" content="#173F35">\n'
+                  '</head>'
+              )
+          with open(index_path, "w", encoding="utf-8") as f:
+              f.write(html)
+          PYEOF
+
+      - name: Compiler Flutter Web
+        run: flutter build web --release --base-href "/sur-les-traces-de-la-parole/"
+
+      - name: Configurer GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Préparer l'artefact Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'build/web'
+
+      - name: Déployer sur GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
