@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
@@ -15,9 +16,11 @@ class AgoraVideoService {
   RtcEngine? _engine;
   String? _channelName;
   bool _joined = false;
+  bool _joining = false;
 
   final ValueNotifier<List<int>> remoteUids = ValueNotifier<List<int>>([]);
   final ValueNotifier<bool> isJoined = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> isReconnecting = ValueNotifier<bool>(false);
   final ValueNotifier<bool> isMicMuted = ValueNotifier<bool>(false);
   final ValueNotifier<bool> isCameraOff = ValueNotifier<bool>(false);
   final ValueNotifier<String?> errorMessage = ValueNotifier<String?>(null);
@@ -26,33 +29,38 @@ class AgoraVideoService {
   String? get channelName => _channelName;
 
   Future<void> joinChannel(String roomCode) async {
-    if (_joined) return;
+    if (_joined || _joining) return;
+    _joining = true;
     _channelName = roomCode.trim().toUpperCase();
-
-    final statuses = await [
-      Permission.camera,
-      Permission.microphone,
-    ].request();
-
-    if (statuses[Permission.camera] != PermissionStatus.granted ||
-        statuses[Permission.microphone] != PermissionStatus.granted) {
-      errorMessage.value =
-          'Autorisation caméra/micro refusée. La partie continue sans vidéo.';
-      return;
-    }
+    errorMessage.value = null;
+    isReconnecting.value = false;
 
     try {
+      final statuses = await [
+        Permission.camera,
+        Permission.microphone,
+      ].request();
+
+      if (statuses[Permission.camera] != PermissionStatus.granted ||
+          statuses[Permission.microphone] != PermissionStatus.granted) {
+        errorMessage.value =
+            'Autorisation caméra/micro refusée. La partie continue sans vidéo.';
+        return;
+      }
+
       final tokenRes = await http
           .get(Uri.parse('$tokenWorkerUrl/?channel=$_channelName&uid=0'))
           .timeout(const Duration(seconds: 10));
       if (tokenRes.statusCode != 200) {
-        errorMessage.value = 'Serveur vidéo indisponible (${tokenRes.statusCode}).';
+        errorMessage.value =
+            'Serveur vidéo temporairement indisponible. La partie continue sans vidéo.';
         return;
       }
+
       final data = jsonDecode(tokenRes.body) as Map<String, dynamic>;
       final token = (data['token'] as String?) ?? '';
       if (token.isEmpty) {
-        errorMessage.value = 'Token vidéo invalide.';
+        errorMessage.value = 'Jeton vidéo invalide. Réessayez plus tard.';
         return;
       }
 
@@ -68,6 +76,8 @@ class AgoraVideoService {
           onJoinChannelSuccess: (connection, elapsed) {
             _joined = true;
             isJoined.value = true;
+            isReconnecting.value = false;
+            errorMessage.value = null;
           },
           onUserJoined: (connection, remoteUid, elapsed) {
             final current = List<int>.from(remoteUids.value);
@@ -80,6 +90,33 @@ class AgoraVideoService {
             final current = List<int>.from(remoteUids.value)
               ..remove(remoteUid);
             remoteUids.value = current;
+          },
+          onConnectionLost: (connection) {
+            isReconnecting.value = true;
+            errorMessage.value =
+                'Connexion vidéo interrompue. Reconnexion en cours…';
+          },
+          onConnectionStateChanged: (connection, state, reason) {
+            if (state == ConnectionStateType.connectionStateReconnecting) {
+              isReconnecting.value = true;
+              errorMessage.value =
+                  'Réseau instable : reconnexion vidéo en cours…';
+            } else if (state == ConnectionStateType.connectionStateConnected) {
+              isReconnecting.value = false;
+              errorMessage.value = null;
+            } else if (state == ConnectionStateType.connectionStateFailed) {
+              isReconnecting.value = false;
+              errorMessage.value =
+                  'Connexion vidéo perdue. La partie continue normalement.';
+            }
+          },
+          onError: (err, msg) {
+            if (err == ErrorCodeType.errInvalidToken ||
+                err == ErrorCodeType.errTokenExpired) {
+              isReconnecting.value = false;
+              errorMessage.value =
+                  'Session vidéo expirée. Appuyez sur Réessayer.';
+            }
           },
         ),
       );
@@ -107,9 +144,35 @@ class AgoraVideoService {
           publishMicrophoneTrack: true,
         ),
       );
-    } catch (e) {
-      errorMessage.value = 'Vidéo non démarrée : $e';
+    } on TimeoutException {
+      errorMessage.value =
+          'Réseau trop lent pour la vidéo. La partie continue sans vidéo.';
+      await _releaseEngineQuietly();
+    } catch (_) {
+      errorMessage.value =
+          'Connexion vidéo impossible pour le moment. La partie continue sans vidéo.';
+      await _releaseEngineQuietly();
+    } finally {
+      _joining = false;
     }
+  }
+
+  /// Réessaie proprement la connexion vidéo après une coupure réseau.
+  Future<void> retryJoin() async {
+    final code = _channelName;
+    if (code == null || code.isEmpty) return;
+    await leaveAndDispose();
+    await joinChannel(code);
+  }
+
+  Future<void> _releaseEngineQuietly() async {
+    try {
+      await _engine?.leaveChannel();
+      await _engine?.release();
+    } catch (_) {}
+    _engine = null;
+    _joined = false;
+    isJoined.value = false;
   }
 
   Future<void> toggleMic() async {
@@ -125,18 +188,15 @@ class AgoraVideoService {
   }
 
   Future<void> leaveAndDispose() async {
-    try {
-      await _engine?.leaveChannel();
-      await _engine?.release();
-    } catch (_) {}
-    _engine = null;
-    _joined = false;
-    isJoined.value = false;
+    await _releaseEngineQuietly();
+    isReconnecting.value = false;
     remoteUids.value = [];
+    errorMessage.value = null;
   }
 }
 
-/// Bandeau compact affichant les vignettes vidéo en direct des joueurs.
+/// Bandeau compact affichant les vignettes vidéo en direct des joueurs
+/// ainsi que les alertes de coupure réseau avec bouton Réessayer.
 class AgoraVideoStrip extends StatelessWidget {
   final AgoraVideoService videoService;
 
@@ -144,122 +204,178 @@ class AgoraVideoStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<String?>(
-      valueListenable: videoService.errorMessage,
-      builder: (context, err, _) {
-        if (err != null) {
-          return Container(
-            width: double.infinity,
-            color: AppTheme.ivoire,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Text(
-              err,
-              style: const TextStyle(fontSize: 11.5, color: AppTheme.bordeaux),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          );
-        }
-
-        return ValueListenableBuilder<bool>(
-          valueListenable: videoService.isJoined,
-          builder: (context, joined, _) {
-            if (!joined || videoService.engine == null) {
-              return const SizedBox.shrink();
-            }
-            return Container(
-              height: 82,
-              color: AppTheme.blancCasse,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ValueListenableBuilder<List<int>>(
-                      valueListenable: videoService.remoteUids,
-                      builder: (context, remotes, _) {
-                        return ListView(
-                          scrollDirection: Axis.horizontal,
-                          children: [
-                            _VideoTile(
-                              label: 'Moi',
-                              child: ValueListenableBuilder<bool>(
-                                valueListenable: videoService.isCameraOff,
-                                builder: (_, camOff, __) {
-                                  if (camOff) {
-                                    return const Center(
-                                      child: Icon(Icons.videocam_off,
-                                          color: Colors.white70, size: 22),
-                                    );
-                                  }
-                                  return AgoraVideoView(
-                                    controller: VideoViewController(
-                                      rtcEngine: videoService.engine!,
-                                      canvas: const VideoCanvas(uid: 0),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            ...remotes.map(
-                              (uid) => _VideoTile(
-                                label: 'Joueur',
-                                child: AgoraVideoView(
-                                  controller: VideoViewController.remote(
-                                    rtcEngine: videoService.engine!,
-                                    canvas: VideoCanvas(uid: uid),
-                                    connection: RtcConnection(
-                                      channelId: videoService.channelName ?? '',
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        );
-                      },
+    return ValueListenableBuilder<bool>(
+      valueListenable: videoService.isReconnecting,
+      builder: (context, reconnecting, _) {
+        return ValueListenableBuilder<String?>(
+          valueListenable: videoService.errorMessage,
+          builder: (context, err, _) {
+            if (err != null) {
+              return Container(
+                width: double.infinity,
+                color: reconnecting
+                    ? const Color(0xFFFFF4DC)
+                    : AppTheme.ivoire,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      reconnecting ? Icons.wifi_find : Icons.wifi_off_rounded,
+                      size: 16,
+                      color: reconnecting
+                          ? const Color(0xFF9E6E10)
+                          : AppTheme.bordeaux,
                     ),
-                  ),
-                  Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      ValueListenableBuilder<bool>(
-                        valueListenable: videoService.isMicMuted,
-                        builder: (_, muted, __) => InkWell(
-                          onTap: videoService.toggleMic,
-                          child: CircleAvatar(
-                            radius: 16,
-                            backgroundColor: muted
-                                ? AppTheme.bordeaux
-                                : AppTheme.vertProfond,
-                            child: Icon(
-                              muted ? Icons.mic_off : Icons.mic,
-                              size: 16,
-                              color: Colors.white,
-                            ),
-                          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        err,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: reconnecting
+                              ? const Color(0xFF7A5208)
+                              : AppTheme.bordeaux,
                         ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 6),
-                      ValueListenableBuilder<bool>(
-                        valueListenable: videoService.isCameraOff,
-                        builder: (_, off, __) => InkWell(
-                          onTap: videoService.toggleCamera,
-                          child: CircleAvatar(
-                            radius: 16,
-                            backgroundColor:
-                                off ? AppTheme.bordeaux : AppTheme.vertProfond,
-                            child: Icon(
-                              off ? Icons.videocam_off : Icons.videocam,
-                              size: 16,
-                              color: Colors.white,
-                            ),
+                    ),
+                    if (!reconnecting) ...[
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: videoService.retryJoin,
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppTheme.vertProfond,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text(
+                          'Réessayer',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
                     ],
+                  ],
+                ),
+              );
+            }
+
+            return ValueListenableBuilder<bool>(
+              valueListenable: videoService.isJoined,
+              builder: (context, joined, _) {
+                if (!joined || videoService.engine == null) {
+                  return const SizedBox.shrink();
+                }
+                return Container(
+                  height: 82,
+                  color: AppTheme.blancCasse,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: ValueListenableBuilder<List<int>>(
+                          valueListenable: videoService.remoteUids,
+                          builder: (context, remotes, _) {
+                            return ListView(
+                              scrollDirection: Axis.horizontal,
+                              children: [
+                                _VideoTile(
+                                  label: 'Moi',
+                                  child: ValueListenableBuilder<bool>(
+                                    valueListenable: videoService.isCameraOff,
+                                    builder: (_, camOff, __) {
+                                      if (camOff) {
+                                        return const Center(
+                                          child: Icon(
+                                            Icons.videocam_off,
+                                            color: Colors.white70,
+                                            size: 22,
+                                          ),
+                                        );
+                                      }
+                                      return AgoraVideoView(
+                                        controller: VideoViewController(
+                                          rtcEngine: videoService.engine!,
+                                          canvas: const VideoCanvas(uid: 0),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                ...remotes.map(
+                                  (uid) => _VideoTile(
+                                    label: 'Joueur',
+                                    child: AgoraVideoView(
+                                      controller: VideoViewController.remote(
+                                        rtcEngine: videoService.engine!,
+                                        canvas: VideoCanvas(uid: uid),
+                                        connection: RtcConnection(
+                                          channelId:
+                                              videoService.channelName ?? '',
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                      Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          ValueListenableBuilder<bool>(
+                            valueListenable: videoService.isMicMuted,
+                            builder: (_, muted, __) => InkWell(
+                              onTap: videoService.toggleMic,
+                              child: CircleAvatar(
+                                radius: 16,
+                                backgroundColor: muted
+                                    ? AppTheme.bordeaux
+                                    : AppTheme.vertProfond,
+                                child: Icon(
+                                  muted ? Icons.mic_off : Icons.mic,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          ValueListenableBuilder<bool>(
+                            valueListenable: videoService.isCameraOff,
+                            builder: (_, off, __) => InkWell(
+                              onTap: videoService.toggleCamera,
+                              child: CircleAvatar(
+                                radius: 16,
+                                backgroundColor: off
+                                    ? AppTheme.bordeaux
+                                    : AppTheme.vertProfond,
+                                child: Icon(
+                                  off ? Icons.videocam_off : Icons.videocam,
+                                  size: 16,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                );
+              },
             );
           },
         );
