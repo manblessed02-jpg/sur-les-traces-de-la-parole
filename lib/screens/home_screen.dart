@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../data/cards_data.dart';
 import '../services/sound_service.dart';
 import '../services/storage_service.dart';
@@ -21,6 +22,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  static const String _lumenPwaUrl = 'https://manblessed02-jpg.github.io/lumen/';
+  static const String _lumenApkUrl =
+      'https://github.com/manblessed02-jpg/lumen/releases/latest';
+
   final _storage = StorageService.instance;
 
   Future<void> _resumeSavedGame() async {
@@ -32,6 +37,86 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
     if (mounted) setState(() {});
+  }
+
+  void _showLumenDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppTheme.ivoire,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: AppTheme.orDoux, width: 1.5),
+        ),
+        title: const Row(
+          children: [
+            Icon(Icons.auto_awesome, color: Color(0xFFD99B26)),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Découvrir LUMEN',
+                style: TextStyle(
+                  color: Color(0xFF1D5B66),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 18,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'LUMEN — Guidé par la Parole propose 32 études doctrinales en 4 parcours pour éclairer les passages bibliques à la lumière de l’œuvre accomplie de Christ, avec narration vocale et illustrations animées.',
+              style: TextStyle(fontSize: 13.5, height: 1.4),
+            ),
+            SizedBox(height: 12),
+            Text(
+              'Choisissez un lien à copier pour l’ouvrir dans votre navigateur :',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppTheme.texteDoux,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Clipboard.setData(const ClipboardData(text: _lumenPwaUrl));
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Lien Web (PWA) de LUMEN copié !'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.public, size: 18),
+            label: const Text('Copier Web (PWA)'),
+          ),
+          ElevatedButton.icon(
+            onPressed: () {
+              Clipboard.setData(const ClipboardData(text: _lumenApkUrl));
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Lien APK Android de LUMEN copié !'),
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF1D5B66),
+              foregroundColor: Colors.white,
+            ),
+            icon: const Icon(Icons.download_rounded, size: 18),
+            label: const Text('Copier APK'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -359,7 +444,30 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 10),
+                      TextButton.icon(
+                        onPressed: _showLumenDialog,
+                        style: TextButton.styleFrom(
+                          foregroundColor: const Color(0xFF1D5B66),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.auto_awesome,
+                          size: 18,
+                          color: Color(0xFFD99B26),
+                        ),
+                        label: const Text(
+                          'Découvrir aussi LUMEN — Guidé par la Parole',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       const Text(
                         'Conçu par le Pasteur DOUKROU JEAN-VICTORIA',
                         textAlign: TextAlign.center,
